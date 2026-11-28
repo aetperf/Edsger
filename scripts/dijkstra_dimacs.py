@@ -228,7 +228,6 @@ if lib == "E":
     log_memory("Edsger", "graph", [graph_memory])
     logger.info(
         "Edsger graph data - "
-        f"edges: {nbytes(sp._edges) / MB:.1f} MB, "
         f"indptr: {nbytes(sp._indptr) / MB:.1f} MB, "
         f"indices: {nbytes(sp._indices) / MB:.1f} MB, "
         f"weights: {nbytes(sp._edge_weights) / MB:.1f} MB"

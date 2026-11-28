@@ -80,8 +80,9 @@ cdef _get_vertex_indices(edges, tail, head, vertex_count):
         raise ValueError(
             "vertex indices should be non-negative and smaller than the vertex count"
         )
-    tail_indices = tails.astype(np.uint32)
-    head_indices = heads.astype(np.uint32)
+    # no copy when the indices are already contiguous uint32 arrays
+    tail_indices = np.ascontiguousarray(tails, dtype=np.uint32)
+    head_indices = np.ascontiguousarray(heads, dtype=np.uint32)
 
     return tail_indices, head_indices
 
@@ -122,7 +123,7 @@ cpdef convert_graph_to_csr_uint32(edges, tail, head, data, vertex_count):
     _coo_to_csr_uint32(
         tail_indices,
         head_indices,
-        edges[data].values.astype(np.uint32),
+        np.ascontiguousarray(edges[data].values, dtype=np.uint32),
         fs_indptr,
         fs_indices,
         fs_data,
@@ -167,7 +168,7 @@ cpdef convert_graph_to_csc_uint32(edges, tail, head, data, vertex_count):
     _coo_to_csc_uint32(
         tail_indices,
         head_indices,
-        edges[data].values.astype(np.uint32),
+        np.ascontiguousarray(edges[data].values, dtype=np.uint32),
         rs_indptr,
         rs_indices,
         rs_data,
@@ -212,7 +213,7 @@ cpdef convert_graph_to_csr_float64(edges, tail, head, data, vertex_count):
     _coo_to_csr_float64(
         tail_indices,
         head_indices,
-        edges[data].values.astype(np.float64),
+        np.ascontiguousarray(edges[data].values, dtype=np.float64),
         fs_indptr,
         fs_indices,
         fs_data,
@@ -257,7 +258,7 @@ cpdef convert_graph_to_csc_float64(edges, tail, head, data, vertex_count):
     _coo_to_csc_float64(
         tail_indices,
         head_indices,
-        edges[data].values.astype(np.float64),
+        np.ascontiguousarray(edges[data].values, dtype=np.float64),
         rs_indptr,
         rs_indices,
         rs_data,
@@ -267,9 +268,9 @@ cpdef convert_graph_to_csc_float64(edges, tail, head, data, vertex_count):
 
 
 cdef void _coo_to_csr_uint32(
-        cnp.uint32_t [::1] Ai,
-        cnp.uint32_t [::1] Aj,
-        cnp.uint32_t [::1] Ax,
+        const cnp.uint32_t [::1] Ai,
+        const cnp.uint32_t [::1] Aj,
+        const cnp.uint32_t [::1] Ax,
         cnp.uint32_t [::1] Bp,
         cnp.uint32_t [::1] Bj,
         cnp.uint32_t [::1] Bx) noexcept nogil:
@@ -305,9 +306,9 @@ cdef void _coo_to_csr_uint32(
 
 
 cdef void _coo_to_csc_uint32(
-        cnp.uint32_t [::1] Ai,
-        cnp.uint32_t [::1] Aj,
-        cnp.uint32_t [::1] Ax,
+        const cnp.uint32_t [::1] Ai,
+        const cnp.uint32_t [::1] Aj,
+        const cnp.uint32_t [::1] Ax,
         cnp.uint32_t [::1] Bp,
         cnp.uint32_t [::1] Bi,
         cnp.uint32_t [::1] Bx) noexcept nogil:
@@ -343,9 +344,9 @@ cdef void _coo_to_csc_uint32(
 
 
 cdef void _coo_to_csr_float64(
-        cnp.uint32_t  [::1] Ai,
-        cnp.uint32_t  [::1] Aj,
-        cnp.float64_t [::1] Ax,
+        const cnp.uint32_t  [::1] Ai,
+        const cnp.uint32_t  [::1] Aj,
+        const cnp.float64_t [::1] Ax,
         cnp.uint32_t  [::1] Bp,
         cnp.uint32_t  [::1] Bj,
         cnp.float64_t [::1] Bx) noexcept nogil:
@@ -381,9 +382,9 @@ cdef void _coo_to_csr_float64(
 
 
 cdef void _coo_to_csc_float64(
-        cnp.uint32_t  [::1] Ai,
-        cnp.uint32_t  [::1] Aj,
-        cnp.float64_t [::1] Ax,
+        const cnp.uint32_t  [::1] Ai,
+        const cnp.uint32_t  [::1] Aj,
+        const cnp.float64_t [::1] Ax,
         cnp.uint32_t  [::1] Bp,
         cnp.uint32_t  [::1] Bi,
         cnp.float64_t [::1] Bx) noexcept nogil:

@@ -149,8 +149,11 @@ class PandasNumpyImporter(GraphImporter):
         For NumPy-backed pandas, this is mostly a pass-through operation
         with validation to ensure contiguous memory.
         """
-        # Extract only the needed columns
-        result_df = self.edges_df[columns].copy(deep=True)
+        # Extract only the needed columns, without an explicit deep copy: with
+        # copy-on-write (pandas >= 3), the selection is a lazy copy, which
+        # shares the data until either frame is modified, and without it
+        # (pandas < 3), selecting a list of columns already copies them
+        result_df = self.edges_df[columns]
 
         # Ensure all columns are contiguous NumPy arrays
         for col in columns:
