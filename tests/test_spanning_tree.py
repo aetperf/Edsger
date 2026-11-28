@@ -309,3 +309,9 @@ def test_run_twice():
     np.testing.assert_array_equal(first["weight"], second[2])
     assert mst.total_weight == 4.5
     assert mst.n_trees == 1
+
+
+def test_negative_labels_without_permute():
+    edges = pd.DataFrame({"tail": [-3, 0], "head": [0, 1], "weight": [1.0, 2.0]})
+    with pytest.raises(ValueError, match="permute=True"):
+        MinimumSpanningTree(edges)

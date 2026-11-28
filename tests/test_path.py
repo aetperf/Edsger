@@ -1169,26 +1169,26 @@ class TestDataFrameBackendCompatibility:
             dijkstra = Dijkstra(df)
 
             # All backends should use optimal internal dtypes for weights
-            assert dijkstra._edges["weight"].dtype == np.float64, (
+            assert dijkstra.edges["weight"].dtype == np.float64, (
                 f"{backend_name} weight dtype"
             )
 
             # Memory should be contiguous for all backends
-            assert dijkstra._edges["tail"].values.flags["C_CONTIGUOUS"], (
+            assert dijkstra.edges["tail"].values.flags["C_CONTIGUOUS"], (
                 f"{backend_name} tail not contiguous"
             )
-            assert dijkstra._edges["head"].values.flags["C_CONTIGUOUS"], (
+            assert dijkstra.edges["head"].values.flags["C_CONTIGUOUS"], (
                 f"{backend_name} head not contiguous"
             )
-            assert dijkstra._edges["weight"].values.flags["C_CONTIGUOUS"], (
+            assert dijkstra.edges["weight"].values.flags["C_CONTIGUOUS"], (
                 f"{backend_name} weight not contiguous"
             )
 
             # For vertex indices, different backends may use different dtypes but should be integer types
-            assert np.issubdtype(dijkstra._edges["tail"].dtype, np.integer), (
+            assert np.issubdtype(dijkstra.edges["tail"].dtype, np.integer), (
                 f"{backend_name} tail should be integer"
             )
-            assert np.issubdtype(dijkstra._edges["head"].dtype, np.integer), (
+            assert np.issubdtype(dijkstra.edges["head"].dtype, np.integer), (
                 f"{backend_name} head should be integer"
             )
 

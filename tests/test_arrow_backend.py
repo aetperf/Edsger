@@ -226,8 +226,8 @@ def test_deep_copy_preserves_backend():
     dijkstra = Dijkstra(df_arrow)
 
     # The internal _edges should now be NumPy-backed (converted by GraphImporter)
-    assert not hasattr(dijkstra._edges["tail"].dtype, "pyarrow_dtype")
-    assert isinstance(dijkstra._edges["tail"].values, np.ndarray)
+    assert not hasattr(dijkstra.edges["tail"].dtype, "pyarrow_dtype")
+    assert isinstance(dijkstra.edges["tail"].values, np.ndarray)
 
     # Verify it works correctly
     path_lengths = dijkstra.run(0, return_inf=True)
@@ -252,18 +252,18 @@ class TestGraphImporterIntegration:
         dijkstra = Dijkstra(df_arrow)
 
         # Internal edges should be converted to NumPy backend
-        assert not hasattr(dijkstra._edges["tail"].dtype, "pyarrow_dtype")
-        assert isinstance(dijkstra._edges["tail"].values, np.ndarray)
+        assert not hasattr(dijkstra.edges["tail"].dtype, "pyarrow_dtype")
+        assert isinstance(dijkstra.edges["tail"].values, np.ndarray)
 
         # Should have proper dtypes
-        assert dijkstra._edges["tail"].dtype == np.uint32
-        assert dijkstra._edges["head"].dtype == np.uint32
-        assert dijkstra._edges["weight"].dtype == np.float64
+        assert dijkstra.edges["tail"].dtype == np.uint32
+        assert dijkstra.edges["head"].dtype == np.uint32
+        assert dijkstra.edges["weight"].dtype == np.float64
 
         # Should have contiguous memory
-        assert dijkstra._edges["tail"].values.flags["C_CONTIGUOUS"]
-        assert dijkstra._edges["head"].values.flags["C_CONTIGUOUS"]
-        assert dijkstra._edges["weight"].values.flags["C_CONTIGUOUS"]
+        assert dijkstra.edges["tail"].values.flags["C_CONTIGUOUS"]
+        assert dijkstra.edges["head"].values.flags["C_CONTIGUOUS"]
+        assert dijkstra.edges["weight"].values.flags["C_CONTIGUOUS"]
 
     def test_bellmanford_uses_graph_importer(self):
         """Test that BellmanFord constructor uses GraphImporter internally."""
@@ -276,8 +276,8 @@ class TestGraphImporterIntegration:
         bf = BellmanFord(df_arrow)
 
         # Internal edges should be converted to NumPy backend
-        assert not hasattr(bf._edges["tail"].dtype, "pyarrow_dtype")
-        assert isinstance(bf._edges["tail"].values, np.ndarray)
+        assert not hasattr(bf.edges["tail"].dtype, "pyarrow_dtype")
+        assert isinstance(bf.edges["tail"].values, np.ndarray)
 
     def test_hyperpath_uses_graph_importer(self):
         """Test that HyperpathGenerating constructor uses GraphImporter internally."""
@@ -330,14 +330,13 @@ class TestGraphImporterIntegration:
         # Create algorithm instance
         dijkstra = Dijkstra(df_arrow)
 
-        # Get reference to internal edges
-        internal_edges = dijkstra._edges
+        edges_before = dijkstra.edges
 
         # Run algorithm
         dijkstra.run(0)
 
-        # Internal edges should be the same object (no additional conversions)
-        assert dijkstra._edges is internal_edges
+        # the run does not change the graph
+        pd.testing.assert_frame_equal(dijkstra.edges, edges_before)
 
 
 class TestErrorHandling:

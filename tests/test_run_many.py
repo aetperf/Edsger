@@ -128,3 +128,14 @@ def test_run_many_invalid_arguments():
 def test_run_many_no_vertices():
     sp = Dijkstra(random_edges())
     assert sp.run_many([]).shape == (0, sp.n_vertices)
+
+
+@pytest.mark.parametrize("return_inf", [True, False])
+def test_run_many_permute_return_inf(return_inf):
+    """Rows scattered to the label columns: the gaps hold the inf value."""
+    edges = random_edges(scale=3, n=50, m=100)
+    sp = Dijkstra(edges, permute=True)
+    vertices = sp.get_vertices()[:5]
+    result = sp.run_many(vertices, return_inf=return_inf)
+    expected = np.vstack([sp.run(int(v), return_inf=return_inf) for v in vertices])
+    np.testing.assert_array_equal(result, expected)

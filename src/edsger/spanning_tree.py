@@ -156,12 +156,9 @@ class MinimumSpanningTree(_Graph):
             raise ValueError(
                 f"argument 'output' should be one of {OUTPUT_TYPES}, got {output!r}"
             )
-        tails = np.asarray(self._edges[self._tail_name])
-        heads = np.asarray(self._edges[self._head_name])
-        if self._weight_name is None:
-            weights = None
-        else:
-            weights = np.asarray(self._edges[self._weight_name], dtype=np.float64)
+        tails, heads, weights = self._edge_arrays()
+        if weights is not None:
+            weights = weights.astype(np.float64, copy=False)
 
         # getattr: instances pickled before this attribute was added
         selected: np.ndarray | None = getattr(self, "_selected", None)

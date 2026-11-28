@@ -256,24 +256,24 @@ class TestPerformanceComparison:
         # Check that all use consistent internal dtypes (optimal memory usage)
         for lib_name, algorithm in algorithms.items():
             # All should use integer types for vertex indices
-            assert np.issubdtype(algorithm._edges["tail"].dtype, np.integer), (
+            assert np.issubdtype(algorithm.edges["tail"].dtype, np.integer), (
                 f"{lib_name} tail should be integer"
             )
-            assert np.issubdtype(algorithm._edges["head"].dtype, np.integer), (
+            assert np.issubdtype(algorithm.edges["head"].dtype, np.integer), (
                 f"{lib_name} head should be integer"
             )
-            assert algorithm._edges["weight"].dtype == np.float64, (
+            assert algorithm.edges["weight"].dtype == np.float64, (
                 f"{lib_name} weight dtype incorrect"
             )
 
             # Check memory is contiguous
-            assert algorithm._edges["tail"].values.flags["C_CONTIGUOUS"], (
+            assert algorithm.edges["tail"].values.flags["C_CONTIGUOUS"], (
                 f"{lib_name} tail not contiguous"
             )
-            assert algorithm._edges["head"].values.flags["C_CONTIGUOUS"], (
+            assert algorithm.edges["head"].values.flags["C_CONTIGUOUS"], (
                 f"{lib_name} head not contiguous"
             )
-            assert algorithm._edges["weight"].values.flags["C_CONTIGUOUS"], (
+            assert algorithm.edges["weight"].values.flags["C_CONTIGUOUS"], (
                 f"{lib_name} weight not contiguous"
             )
 

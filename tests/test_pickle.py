@@ -145,3 +145,18 @@ def test_other_version_warns(monkeypatch):
     ):
         loaded = pickle.loads(data)
     assert loaded.n_vertices > 0
+
+
+def test_pickle_before_edges_were_dropped(tmp_path):
+    """Instances pickled when the edges were stored in `_edges`."""
+    from edsger.spanning_tree import MinimumSpanningTree as MST
+
+    graph = MST(random_edges(), permute=True)
+    expected = graph.run()
+    state = graph.__getstate__()
+    state["_edges"] = state.pop("_edge_frame")
+    state.pop("_selected", None)
+    old = MST.__new__(MST)
+    old.__setstate__(state)
+    assert "_edges" not in old.__dict__
+    pd.testing.assert_frame_equal(old.run(), expected)

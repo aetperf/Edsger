@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Breaking Changes
+- The `edges` property returns a new DataFrame rebuilt from the compressed graph, sorted by (tail, head), with uint32 vertex indices and float64 weights, instead of the stored edges with the input dtypes
+
 ### Bug Fixes
 - Windows wheels: no AVX2 instructions in the distributed binaries (`/arch:AVX2` with MSVC, `-march=native -mavx2` with MinGW), which crashed on the CPUs without AVX2, as the 0.1.7 Linux wheels did with AVX-512
 - Vertex labels larger than the uint32 maximum, with `permute=True`: the paths (`get_path`, `path_links`), the BFS and DFS predecessors (also above the int32 maximum) and `DFS.get_order` returned wrapped labels. They are now int64; the NumPy output, indexed by vertex label, raises an error suggesting `output='pandas'` or `'polars'`. Without `permute`, such labels raise an error suggesting `permute=True`
@@ -15,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `compute_path` raises an error on path links with a cycle, instead of looping forever
 - Spiess & Florian: a failed allocation of the priority queue raises `MemoryError` instead of crashing
 - Linux allocator: a failed `mmap` of a large block returns NULL (`MemoryError`) instead of falling back to `malloc`, whose block was then released with `munmap` and leaked
+- `MinimumSpanningTree`: negative vertex labels without `permute` raise a clear error suggesting `permute=True`, instead of a confusing one from Kruskal's algorithm
 - `Centrality.pagerank`: a personalization vertex with no edge, without permutation, raises an error instead of getting a nonzero rank
 - Float vertex identifiers are rejected (`TypeError`) instead of being truncated: `run(1.7)` ran from vertex 1, and `termination_nodes=[2.9]` stopped at vertex 2. NumPy integers are still accepted
 - `HyperpathGenerating`: NaN travel times or frequencies are rejected even without `check_edges` (they silently gave zero volumes); an empty graph raises a clear error; the origins and volumes can be tuples, NumPy arrays or pandas Series; a run with invalid arguments keeps the results of the previous one; `vertex_count` is an `int`
@@ -24,10 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Spiess & Florian releases the GIL during both passes
 - Bellman-Ford: only the vertices whose path length improved since their last scan are scanned in each round, with the same results (one shared kernel instead of four copies). Random graph: 0.035 s → 0.017 s; 20,000-vertex chain: 0.25 s → 0.08 s
 - `permute=True`: the vertices are renumbered with `pandas.factorize` instead of `numpy.unique`. 5M edges, `Dijkstra` build: 1.1 s → 0.7 s
-- `Centrality.hits`: the CSR arrays are built from the sorted edges, without a sort. 8M edges: 0.82 s → 0.03 s
+- `Centrality.hits`: the CSR arrays are built from the CSC arrays with a counting sort, instead of a pandas sort of the edges. 8M edges: 0.82 s → 0.22 s
 - `MinimumSpanningTree`: no unused CSR arrays, and the forest is computed once, the next runs reuse it (8M edges: 1.0 s → 0.02 s)
 - Unweighted graphs (`BFS`, `DFS`, ...): no copy of the edges with a dummy weight column when building the graph
 - Windows: the small allocations (below 2 MB) use `malloc` instead of `VirtualAlloc` + `VirtualLock`
+- The graph classes no longer keep a copy of the edges next to the CSR/CSC arrays (except `MinimumSpanningTree`, which only uses the edge list): the edge list is rebuilt from them when needed. 5M edges, `Dijkstra`: 184 MB → 64 MB per instance, and the same for its pickle
+- `Dijkstra.run_many` with `permute=True` and NumPy output fills the final array directly instead of a second, compact one: 40 runs on 3M vertex labels, peak memory 1280 MB → 1026 MB
 
 ### Code Quality
 - CI: the tests run on each push and pull request to `main` and `develop`, not only at a release, and cython-lint checks all the Cython files

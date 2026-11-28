@@ -101,8 +101,40 @@ def test_dijkstra_with_parallel_edges(permute):
     rng = np.random.default_rng(0)
     edges = random_edges(rng, 2000, 200, np.int64)
     sp = Dijkstra(edges, permute=permute)
-    pd.testing.assert_frame_equal(sp._edges.reset_index(drop=True), sp._edges)
+    pd.testing.assert_frame_equal(sp.edges.reset_index(drop=True), sp.edges)
     expected = groupby_reference(edges, "weight")
     if not permute:
-        pd.testing.assert_frame_equal(sp._edges, expected)
+        pd.testing.assert_frame_equal(sp.edges, expected, check_dtype=False)
     assert sp._n_edges == len(expected)
+
+
+@pytest.mark.parametrize("orientation", ["out", "in"])
+@pytest.mark.parametrize("weighted", [True, False])
+@pytest.mark.parametrize("permute", [False, True])
+def test_edges_rebuilt_from_compressed_graph(orientation, weighted, permute):
+    """The edges are not stored: they are rebuilt from the CSR/CSC arrays."""
+    from edsger.path import BFS
+
+    rng = np.random.default_rng(1)
+    edges = random_edges(rng, 3000, 300, np.int64, offset=10)
+    expected = groupby_reference(edges, "weight" if weighted else None)
+    if weighted:
+        graph = Dijkstra(edges, orientation=orientation, permute=permute)
+    else:
+        expected = expected[["tail", "head"]]
+        graph = BFS(edges[["tail", "head"]], orientation=orientation, permute=permute)
+    assert "_edges" not in graph.__dict__
+    assert graph._edge_frame is None
+    result = graph.edges
+    assert result["tail"].dtype == np.uint32
+    if permute:
+        labels = graph.get_vertices()
+        result = result.assign(
+            tail=labels[result["tail"].to_numpy()],
+            head=labels[result["head"].to_numpy()],
+        )
+    pd.testing.assert_frame_equal(result, expected, check_dtype=False)
+    # a copy, not a view on the internal arrays
+    result = graph.edges
+    result.iloc[0, 0] = 99
+    assert graph.edges.iloc[0, 0] != 99

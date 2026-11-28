@@ -266,7 +266,7 @@ class _Graph(_Picklable):
     _algorithm_name = "algorithm"
 
     # set by _build_graph
-    _edges: pd.DataFrame
+    _edge_frame: pd.DataFrame | None
     _tail_name: str
     _head_name: str
     _weight_name: str | None
@@ -300,16 +300,17 @@ class _Graph(_Picklable):
         """Build the graph from standardized edges (NumPy-backed pandas DataFrame).
 
         With `compressed=False`, the CSR/CSC arrays are not built (empty), for
-        the algorithms which only use the edge list.
+        the algorithms which only use the edge list: the edges are then kept.
+        Otherwise they are not: the CSR/CSC arrays hold the same information,
+        and `_edge_arrays` rebuilds the edge list from them when needed.
 
         `weight` is None for an unweighted graph.
         """
-        self._edges = edges
         self._tail_name = tail
         self._head_name = head
         self._weight_name = weight
         self._verbose = verbose
-        self._remove_parallel_edges(tail, head, weight)
+        edges = self._remove_parallel_edges(edges, tail, head, weight)
 
         # reindex the vertices
         self._permute = permute
@@ -320,19 +321,21 @@ class _Graph(_Picklable):
             self._n_vertices = 0
             self._n_vertices_init = 0
         elif permute:
-            self._renumber_vertices(tail, head, weight)
+            edges = self._renumber_vertices(edges, tail, head, weight)
             assert self._labels is not None
             self._negative_labels = bool(self._labels[0] < 0)
             self._n_vertices = len(self._labels)
             self._n_vertices_init = int(self._labels[-1]) + 1
         else:
-            self._n_vertices = int(
-                max(
-                    np.asarray(self._edges[tail]).max(),
-                    np.asarray(self._edges[head]).max(),
+            tails, heads = np.asarray(edges[tail]), np.asarray(edges[head])
+            # checked here too for the graphs that are not compressed, whose
+            # conversion to CSR/CSC would catch it
+            if min(tails.min(), heads.min()) < 0:
+                raise ValueError(
+                    "vertex indices should be non-negative and smaller than the "
+                    "vertex count: use permute=True for negative labels"
                 )
-                + 1
-            )
+            self._n_vertices = int(max(tails.max(), heads.max()) + 1)
             self._n_vertices_init = self._n_vertices
             if self._n_vertices > _UINT32_MAX:
                 raise ValueError(
@@ -344,10 +347,12 @@ class _Graph(_Picklable):
         _check_orientation(orientation)
         self._orientation = orientation
         if not compressed:
+            self._edge_frame = edges
             self._indptr = np.zeros(1, dtype=np.uint32)
             self._indices = np.empty(0, dtype=np.uint32)
             self._edge_weights = None
         else:
+            self._edge_frame = None
             if weight is None:
                 # the conversion needs a data column, unused for an unweighted
                 # graph: the tail column, with the cheaper uint32 conversion,
@@ -366,7 +371,7 @@ class _Graph(_Picklable):
                 )
                 data_col = weight
             indptr, indices, data = convert(
-                self._edges, tail, head, data_col, self._n_vertices
+                edges, tail, head, data_col, self._n_vertices
             )
             self._indptr = indptr.astype(np.uint32, copy=False)
             self._indices = indices.astype(np.uint32, copy=False)
@@ -377,7 +382,7 @@ class _Graph(_Picklable):
         self._path_links = None
         self._path_links_permuted = None
 
-    def _remove_parallel_edges(self, tail, head, weight):
+    def _remove_parallel_edges(self, edges, tail, head, weight) -> pd.DataFrame:
         """Keep one edge per pair of vertices: the one with the smallest weight, or
         the first one for an unweighted graph. The edges are sorted by (tail, head),
         with a new RangeIndex.
@@ -386,9 +391,9 @@ class _Graph(_Picklable):
         no copy. Otherwise the edges are sorted with NumPy, much faster and with a
         smaller peak memory than a pandas groupby.
         """
-        original_count = len(self._edges)
-        self._edges = _dedup_sorted_edges(self._edges, tail, head, weight)
-        self._n_edges = len(self._edges)
+        original_count = len(edges)
+        edges = _dedup_sorted_edges(edges, tail, head, weight)
+        self._n_edges = len(edges)
 
         removed = original_count - self._n_edges
         if removed > 0 and self._verbose:
@@ -398,12 +403,13 @@ class _Graph(_Picklable):
                 else "For each pair of vertices, kept the edge with minimum weight."
             )
             print(f"Automatically removed {removed} parallel edge(s). {kept}")
+        return edges
 
-    def _renumber_vertices(self, tail, head, weight):
+    def _renumber_vertices(self, edges, tail, head, weight) -> pd.DataFrame:
         """Renumber the vertices with contiguous indices starting from 0, in the
         order of their labels."""
-        tails = np.asarray(self._edges[tail])
-        heads = np.asarray(self._edges[head])
+        tails = np.asarray(edges[tail])
+        heads = np.asarray(edges[head])
         # pd.factorize is a hash-based renumbering, several times faster than
         # np.unique(return_inverse=True), which sorts all the values
         inverse, labels = pd.factorize(np.concatenate((tails, heads)), sort=True)
@@ -411,9 +417,53 @@ class _Graph(_Picklable):
         inverse = inverse.astype(np.uint32, copy=False)
         data = {tail: inverse[: len(tails)], head: inverse[len(tails) :]}
         if weight is not None:
-            data[weight] = np.asarray(self._edges[weight])
-        self._edges = pd.DataFrame(data)
+            data[weight] = np.asarray(edges[weight])
         self._labels = labels
+        return pd.DataFrame(data)
+
+    def _edge_arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        """The tails, heads and weights (None if unweighted) of the edges, sorted
+        by (tail, head), with the internal vertex indices.
+
+        Rebuilt from the CSR/CSC arrays, in linear time, unless the edges were
+        kept. The arrays must not be modified: they may be internal arrays.
+        """
+        frame = self._edge_frame
+        if frame is not None:
+            weights = (
+                None
+                if self._weight_name is None
+                else np.asarray(frame[self._weight_name])
+            )
+            return (
+                np.asarray(frame[self._tail_name]),
+                np.asarray(frame[self._head_name]),
+                weights,
+            )
+        indptr, inner, weights = self._indptr, self._indices, self._edge_weights
+        if self._orientation == "in":
+            # CSC: sorted by (head, tail), back to CSR with a counting sort
+            frame = pd.DataFrame({"t": inner, "h": self._csr_outer(indptr)})
+            if weights is None:
+                indptr, inner, _ = convert_graph_to_csr_uint32(
+                    frame, "t", "h", "t", self._n_vertices
+                )
+            else:
+                frame["w"] = weights
+                indptr, inner, weights = convert_graph_to_csr_float64(
+                    frame, "t", "h", "w", self._n_vertices
+                )
+        return self._csr_outer(indptr), inner, weights
+
+    def _csr_outer(self, indptr: np.ndarray) -> np.ndarray:
+        """The row of each entry of a CSR (or CSC) matrix."""
+        counts = np.diff(indptr.astype(np.int64, copy=False))
+        return np.repeat(np.arange(self._n_vertices, dtype=np.uint32), counts)
+
+    def _restore_transient(self) -> None:
+        # instances pickled before 0.3.2 keep their edges in `_edges`
+        if "_edges" in self.__dict__:
+            self._edge_frame = self.__dict__.pop("_edges")
 
     def _check_edges(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, edges, tail, head, weight=None, nonnegative=False
@@ -462,11 +512,18 @@ class _Graph(_Picklable):
     # ------------------------------------------------------------ properties
 
     @property
-    def edges(self) -> Any:
-        """The edges of the graph as they are stored, without the parallel edges,
-        and with the internal vertex indices if `permute` is True.
+    def edges(self) -> pd.DataFrame:
+        """The edges of the graph, without the parallel edges, sorted by (tail,
+        head), and with the internal vertex indices if `permute` is True.
+
+        The edges are not stored: this is a new DataFrame, built from the
+        compressed graph, with uint32 vertex indices and float64 weights.
         """
-        return self._edges
+        tails, heads, weights = self._edge_arrays()
+        data = {self._tail_name: tails, self._head_name: heads}
+        if weights is not None:
+            data[self._weight_name] = weights
+        return pd.DataFrame(data, copy=True)
 
     @property
     def n_edges(self) -> int:
@@ -635,10 +692,8 @@ class _Graph(_Picklable):
         """
         if self._labels is not None:
             return self._labels.copy()
-        return np.union1d(
-            np.asarray(self._edges[self._tail_name]),
-            np.asarray(self._edges[self._head_name]),
-        )
+        tails, heads, _ = self._edge_arrays()
+        return np.union1d(tails, heads)
 
 
 class _VertexGraph(_Graph):
@@ -1072,13 +1127,24 @@ class Dijkstra(_VertexGraph):
         if n_jobs < 1:
             raise ValueError(f"argument 'n_jobs' must be positive, got {n_jobs}")
 
-        n_columns = self._n_vertices if termination is None else len(termination)
-        path_lengths = np.empty((len(sources), n_columns), dtype=DTYPE_PY)
+        inf = np.inf if return_inf else DTYPE_INF_PY
+        # with permute=True, the NumPy output has one column per integer between
+        # 0 and the largest label: the rows are scattered to the label columns,
+        # in the output array itself rather than in a copy
+        dense = termination is None and self._labels is not None and output == "numpy"
+        if dense:
+            path_lengths = np.full((len(sources), self._n_vertices_init), inf)
+            row_columns = self._labels
+        else:
+            n_columns = self._n_vertices if termination is None else len(termination)
+            path_lengths = np.empty((len(sources), n_columns), dtype=DTYPE_PY)
+            row_columns = slice(None)
 
         def compute_row(i):
-            path_lengths[i] = self._compute(
-                int(sources[i]), None, termination, heap_length
-            )
+            row = self._compute(int(sources[i]), None, termination, heap_length)
+            if return_inf:
+                row[row == DTYPE_INF_PY] = np.inf
+            path_lengths[i, row_columns] = row
 
         n_jobs = min(int(n_jobs), len(sources))
         if n_jobs <= 1:
@@ -1089,22 +1155,11 @@ class Dijkstra(_VertexGraph):
                 # list() re-raises the exceptions of the threads
                 list(executor.map(compute_row, range(len(sources))))
 
-        if return_inf:
-            path_lengths[path_lengths == DTYPE_INF_PY] = np.inf
-
         # column labels
         if termination is not None:
             columns = np.asarray(termination_nodes)
         elif self._labels is not None:
             columns = self._labels
-            if output == "numpy":
-                # one column per integer between 0 and the largest label
-                dense = np.full(
-                    (len(sources), self._n_vertices_init),
-                    np.inf if return_inf else DTYPE_INF_PY,
-                )
-                dense[:, self._labels] = path_lengths
-                path_lengths = dense
         else:
             columns = np.arange(self._n_vertices)
         if output == "numpy":
@@ -2082,6 +2137,7 @@ class _PairGraph(_Graph):
         self._restore_transient()
 
     def _restore_transient(self) -> None:
+        super()._restore_transient()
         self._workspace = None
         self._workspace_lock = threading.Lock()
 
@@ -2368,9 +2424,8 @@ class AStar(_PairGraph):
 
         if factor is None:
             factor = 0.0
-            tails = np.asarray(self._edges[self._tail_name])
-            heads = np.asarray(self._edges[self._head_name])
-            weights = np.asarray(self._edges[self._weight_name], dtype=DTYPE_PY)
+            tails, heads, weights = self._edge_arrays()
+            assert weights is not None
             ratio_min = np.inf
             # by chunks of edges, to bound the memory
             chunk = 1 << 22
@@ -2601,8 +2656,13 @@ class BidirectionalDijkstra(_PairGraph):
     ) -> None:
         self._init_pair(edges, tail, head, weight, check_edges, permute, verbose)
         # incoming edges, for the backward search
+        tails, heads, weights = self._edge_arrays()
         indptr, indices, data = convert_graph_to_csc_float64(
-            self._edges, tail, head, weight, self._n_vertices
+            pd.DataFrame({tail: tails, head: heads, weight: weights}),
+            tail,
+            head,
+            weight,
+            self._n_vertices,
         )
         self._csc_indptr = indptr.astype(np.uint32)
         self._csc_indices = indices.astype(np.uint32)

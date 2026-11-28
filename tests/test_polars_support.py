@@ -106,12 +106,12 @@ class TestPolarsSupport:
         dijkstra = Dijkstra(df)
 
         # Internal representation should use appropriate dtypes
-        assert dijkstra._edges["tail"].dtype == np.uint32
-        assert dijkstra._edges["head"].dtype == np.uint32
-        assert dijkstra._edges["weight"].dtype == np.float64
+        assert dijkstra.edges["tail"].dtype == np.uint32
+        assert dijkstra.edges["head"].dtype == np.uint32
+        assert dijkstra.edges["weight"].dtype == np.float64
 
         # Should have contiguous memory
-        assert dijkstra._edges["tail"].values.flags["C_CONTIGUOUS"]
+        assert dijkstra.edges["tail"].values.flags["C_CONTIGUOUS"]
 
     def test_polars_to_pandas_consistency(self):
         """Test that Polars and pandas produce identical results."""
@@ -202,9 +202,9 @@ class TestPolarsAdvancedFeatures:
         dijkstra = Dijkstra(df)
 
         # Conversion should preserve appropriate types
-        assert dijkstra._edges["tail"].dtype == np.uint32
-        assert dijkstra._edges["head"].dtype == np.uint32
-        assert dijkstra._edges["weight"].dtype == np.float64
+        assert dijkstra.edges["tail"].dtype == np.uint32
+        assert dijkstra.edges["head"].dtype == np.uint32
+        assert dijkstra.edges["weight"].dtype == np.float64
 
     def test_polars_null_handling(self):
         """Test handling of null values in Polars DataFrames."""
@@ -257,11 +257,11 @@ class TestPolarsAdvancedFeatures:
         dijkstra = Dijkstra(df)
 
         # Internal representation should be efficient
-        assert dijkstra._edges["tail"].dtype == np.uint32
-        assert dijkstra._edges["head"].dtype == np.uint32
+        assert dijkstra.edges["tail"].dtype == np.uint32
+        assert dijkstra.edges["head"].dtype == np.uint32
         # Length may be less than n due to duplicate edge removal
-        assert len(dijkstra._edges) <= n
-        assert len(dijkstra._edges) > 0  # Should have at least some edges
+        assert len(dijkstra.edges) <= n
+        assert len(dijkstra.edges) > 0  # Should have at least some edges
 
     def test_polars_dataframe_modifications(self):
         """Test that modifications to original Polars DataFrame don't affect algorithm."""
@@ -305,7 +305,7 @@ class TestPolarsErrorHandling:
         )
 
         dijkstra = Dijkstra(df)
-        assert len(dijkstra._edges) == 0
+        assert len(dijkstra.edges) == 0
 
     def test_polars_incompatible_dtypes(self):
         """Test handling of incompatible data types."""

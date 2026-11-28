@@ -881,26 +881,26 @@ class TestBellmanFordDataFrameBackends:
             bf = BellmanFord(df)
 
             # All backends should use optimal internal dtypes for weights
-            assert bf._edges["weight"].dtype == np.float64, (
+            assert bf.edges["weight"].dtype == np.float64, (
                 f"{backend_name} weight dtype"
             )
 
             # Memory should be contiguous for all backends
-            assert bf._edges["tail"].values.flags["C_CONTIGUOUS"], (
+            assert bf.edges["tail"].values.flags["C_CONTIGUOUS"], (
                 f"{backend_name} tail not contiguous"
             )
-            assert bf._edges["head"].values.flags["C_CONTIGUOUS"], (
+            assert bf.edges["head"].values.flags["C_CONTIGUOUS"], (
                 f"{backend_name} head not contiguous"
             )
-            assert bf._edges["weight"].values.flags["C_CONTIGUOUS"], (
+            assert bf.edges["weight"].values.flags["C_CONTIGUOUS"], (
                 f"{backend_name} weight not contiguous"
             )
 
             # For vertex indices, different backends may use different dtypes but should be integer types
-            assert np.issubdtype(bf._edges["tail"].dtype, np.integer), (
+            assert np.issubdtype(bf.edges["tail"].dtype, np.integer), (
                 f"{backend_name} tail should be integer"
             )
-            assert np.issubdtype(bf._edges["head"].dtype, np.integer), (
+            assert np.issubdtype(bf.edges["head"].dtype, np.integer), (
                 f"{backend_name} head should be integer"
             )
 

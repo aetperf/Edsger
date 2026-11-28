@@ -203,19 +203,15 @@ class Centrality(_Graph):
     def _get_csr(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The graph in CSR format, from the CSC format."""
         if self._csr is None:
-            # the edges are sorted by (tail, head) when the graph is built: the
-            # CSR arrays are their columns, no sort is needed
+            # the edges are sorted by (tail, head): the CSR arrays are their
+            # columns, no sort is needed
             n = self._n_vertices
-            tails = np.asarray(self._edges[self._tail_name])
+            tails, heads, weights = self._edge_arrays()
             indptr = np.zeros(n + 1, dtype=np.uint32)
             np.cumsum(np.bincount(tails, minlength=n), out=indptr[1:])
-            # copies: the columns of the edge frame may be read-only
-            indices = np.asarray(self._edges[self._head_name]).astype(np.uint32)
-            data = (
-                np.asarray(self._edges[self._weight_name]).astype(np.float64)
-                if self._weighted
-                else self._data
-            )
+            # copies: these arrays may be read-only internal arrays
+            indices = heads.astype(np.uint32)
+            data = weights.astype(np.float64) if weights is not None else self._data
             self._csr = (indptr, indices, data)
         return self._csr
 
