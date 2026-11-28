@@ -191,21 +191,32 @@ class Centrality(_Graph):
         if len(np.unique(keys)) != len(keys):
             raise ValueError(f"the vertices of {name} should be unique")
         internal = self._internal_vertices(keys, f"{name} vertex", f"{name} vertices")
+        if not self._is_vertex[internal].all():
+            # without permutation, an integer below the vertex count with no edge
+            raise ValueError(
+                f"{name} vertex {keys[~self._is_vertex[internal]][0]} not found in "
+                "graph"
+            )
         vector[internal] = vals
         return vector
 
     def _get_csr(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The graph in CSR format, from the CSC format."""
         if self._csr is None:
+            # the edges are sorted by (tail, head) when the graph is built: the
+            # CSR arrays are their columns, no sort is needed
             n = self._n_vertices
-            heads = np.repeat(
-                np.arange(n, dtype=np.uint32), np.diff(self._indptr).astype(np.int64)
-            )
-            order = np.argsort(self._indices, kind="stable")
+            tails = np.asarray(self._edges[self._tail_name])
             indptr = np.zeros(n + 1, dtype=np.uint32)
-            np.cumsum(np.bincount(self._indices, minlength=n), out=indptr[1:])
-            data = self._data[order] if self._weighted else self._data
-            self._csr = (indptr, heads[order], data)
+            np.cumsum(np.bincount(tails, minlength=n), out=indptr[1:])
+            # copies: the columns of the edge frame may be read-only
+            indices = np.asarray(self._edges[self._head_name]).astype(np.uint32)
+            data = (
+                np.asarray(self._edges[self._weight_name]).astype(np.float64)
+                if self._weighted
+                else self._data
+            )
+            self._csr = (indptr, indices, data)
         return self._csr
 
     def _result(

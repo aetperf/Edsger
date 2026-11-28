@@ -11,6 +11,12 @@
  *   thp_free(ptr, size);
  *
  * Build with USE_LARGE_PAGES defined to enable THP support.
+ *
+ * The allocator of a block only depends on its size, below or above
+ * THP_THRESHOLD, so that thp_free, which is given the same size, releases it
+ * with the matching function. A large allocation which fails returns NULL,
+ * there is no fallback to malloc: thp_free would not know which function to
+ * call.
  */
 
 #ifndef MEMORY_ALLOC_H
@@ -67,11 +73,16 @@ static inline void* thp_alloc(size_t size) {
     void* ptr = NULL;
     SIZE_T large_page_size;
 
+    if (size < THP_THRESHOLD) {
+        /* small allocation: VirtualAlloc has a 64 KB granularity */
+        return malloc(size);
+    }
+
     if (windows_large_pages_enabled == -1) {
         windows_large_pages_enabled = try_enable_large_pages();
     }
 
-    if (windows_large_pages_enabled && size >= THP_THRESHOLD) {
+    if (windows_large_pages_enabled) {
         large_page_size = GetLargePageMinimum();
         if (large_page_size > 0) {
             /* Round up to large page size */
@@ -88,21 +99,12 @@ static inline void* thp_alloc(size_t size) {
     }
 
     if (!ptr) {
-        /* Fallback: try VirtualAlloc without large pages */
+        /* Fallback: VirtualAlloc without large pages, committed lazily */
         ptr = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#ifdef DEBUG_MEMORY_ALLOC
         if (ptr) {
-            VirtualLock(ptr, size);  /* Try to lock in memory */
-#ifdef DEBUG_MEMORY_ALLOC
-            fprintf(stderr, "[THP] Windows VirtualAlloc+Lock: allocated %zu bytes\n", size);
-#endif
+            fprintf(stderr, "[THP] Windows VirtualAlloc: allocated %zu bytes\n", size);
         }
-    }
-
-    if (!ptr) {
-        /* Final fallback: malloc */
-        ptr = malloc(size);
-#ifdef DEBUG_MEMORY_ALLOC
-        fprintf(stderr, "[THP] Windows malloc fallback: allocated %zu bytes\n", size);
 #endif
     }
 
@@ -111,10 +113,10 @@ static inline void* thp_alloc(size_t size) {
 
 static inline void thp_free(void* ptr, size_t size) {
     if (ptr) {
-        /* Try VirtualFree first (works for both large pages and regular VirtualAlloc) */
-        if (!VirtualFree(ptr, 0, MEM_RELEASE)) {
-            /* If VirtualFree fails, it was allocated with malloc */
+        if (size < THP_THRESHOLD) {
             free(ptr);
+        } else {
+            VirtualFree(ptr, 0, MEM_RELEASE);
         }
     }
 }
@@ -150,10 +152,11 @@ static inline void* thp_alloc(size_t size) {
 #endif
             return ptr;
         }
-        /* mmap failed, fall through to malloc */
+        /* no fallback to malloc: thp_free would call munmap */
+        return NULL;
     }
 
-    /* Small allocation or mmap failed: use malloc */
+    /* Small allocation */
     ptr = malloc(size);
 #ifdef DEBUG_MEMORY_ALLOC
     if (ptr) {

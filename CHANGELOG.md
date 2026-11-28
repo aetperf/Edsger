@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Bug Fixes
+- Windows wheels: no AVX2 instructions in the distributed binaries (`/arch:AVX2` with MSVC, `-march=native -mavx2` with MinGW), which crashed on the CPUs without AVX2, as the 0.1.7 Linux wheels did with AVX-512
+- Vertex labels larger than the uint32 maximum, with `permute=True`: the paths (`get_path`, `path_links`), the BFS and DFS predecessors (also above the int32 maximum) and `DFS.get_order` returned wrapped labels. They are now int64; the NumPy output, indexed by vertex label, raises an error suggesting `output='pandas'` or `'polars'`. Without `permute`, such labels raise an error suggesting `permute=True`
+- The graph conversion checks the vertex indices before converting them to uint32: a negative index could wrap to a valid one. Graphs with more than 2^32 - 1 edges or vertices raise an error
+- The low-level Dijkstra functions (`edsger.dijkstra`, `edsger.dijkstra_nodec`) detect negative edge weights when relaxing an edge: with decrease-key, they could corrupt the heap and return wrong path lengths silently
+- `compute_path` raises an error on path links with a cycle, instead of looping forever
+- Spiess & Florian: a failed allocation of the priority queue raises `MemoryError` instead of crashing
+- Linux allocator: a failed `mmap` of a large block returns NULL (`MemoryError`) instead of falling back to `malloc`, whose block was then released with `munmap` and leaked
+- `Centrality.pagerank`: a personalization vertex with no edge, without permutation, raises an error instead of getting a nonzero rank
+
+### Performance
+- Dijkstra early termination: the termination nodes are flagged, the search stops as soon as the last one is scanned, instead of checking all of them every 16 iterations. 1M vertices, 8M edges, 10,000 termination nodes: 0.53 s → 0.24 s
+- Spiess & Florian releases the GIL during both passes
+- Bellman-Ford: only the vertices whose path length improved since their last scan are scanned in each round, with the same results (one shared kernel instead of four copies). Random graph: 0.035 s → 0.017 s; 20,000-vertex chain: 0.25 s → 0.08 s
+- `permute=True`: the vertices are renumbered with `pandas.factorize` instead of `numpy.unique`. 5M edges, `Dijkstra` build: 1.1 s → 0.7 s
+- `Centrality.hits`: the CSR arrays are built from the sorted edges, without a sort. 8M edges: 0.82 s → 0.03 s
+- `MinimumSpanningTree`: no unused CSR arrays, and the forest is computed once, the next runs reuse it (8M edges: 1.0 s → 0.02 s)
+- Unweighted graphs (`BFS`, `DFS`, ...): no copy of the edges with a dummy weight column when building the graph
+- Windows: the small allocations (below 2 MB) use `malloc` instead of `VirtualAlloc` + `VirtualLock`
+
+### Code Quality
+- `BFS` and `DFS` share their construction and result code (`_PredecessorGraph`); `bfs.pyx` has one search kernel instead of three copies, and its Cython tests now run with pytest
+
 ## Version 0.3.1 (2026-11-15)
 
 ### New Features

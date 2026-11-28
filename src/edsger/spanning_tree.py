@@ -108,9 +108,14 @@ class MinimumSpanningTree(_Graph):
             and not np.isfinite(np.asarray(edges[weight], dtype=np.float64)).all()
         ):
             raise ValueError(f"edges['{weight}'] should be finite")
-        self._build_graph(edges, tail, head, weight, "out", permute, verbose)
+        # Kruskal's algorithm works on the edge list: no CSR arrays
+        self._build_graph(
+            edges, tail, head, weight, "out", permute, verbose, compressed=False
+        )
         self._total_weight: float | None = None
         self._n_trees: int | None = None
+        # the forest does not depend on the arguments of run: computed once
+        self._selected: np.ndarray | None = None
 
     @property
     def total_weight(self) -> float | None:
@@ -154,25 +159,39 @@ class MinimumSpanningTree(_Graph):
         tails = np.asarray(self._edges[self._tail_name])
         heads = np.asarray(self._edges[self._head_name])
         if self._weight_name is None:
-            weights = np.ones(len(tails), dtype=np.float64)
-            order = np.arange(len(tails), dtype=np.int64)
+            weights = None
         else:
             weights = np.asarray(self._edges[self._weight_name], dtype=np.float64)
-            order = np.argsort(weights, kind="stable").astype(np.int64, copy=False)
 
-        if self._n_vertices > 0:
-            selected = kruskal(
-                tails.astype(np.uint32),
-                heads.astype(np.uint32),
-                order,
-                self._n_vertices,
-            )
-        else:
-            selected = np.empty(0, dtype=np.int64)
+        # getattr: instances pickled before this attribute was added
+        selected: np.ndarray | None = getattr(self, "_selected", None)
+        if selected is None:
+            if self._n_vertices > 0:
+                if weights is None:
+                    order = np.arange(len(tails), dtype=np.int64)
+                else:
+                    order = np.argsort(weights, kind="stable").astype(
+                        np.int64, copy=False
+                    )
+                # copies: kruskal needs writable buffers, the columns of the
+                # edge frame may be read-only
+                selected = kruskal(
+                    tails.astype(np.uint32),
+                    heads.astype(np.uint32),
+                    order,
+                    self._n_vertices,
+                )
+            else:
+                selected = np.empty(0, dtype=np.int64)
+            self._selected = selected
+            self._n_trees = self._vertex_count(tails, heads) - len(selected)
 
-        forest_weights = weights[selected]
+        forest_weights = (
+            np.ones(len(selected), dtype=np.float64)
+            if weights is None
+            else weights[selected]
+        )
         self._total_weight = float(forest_weights.sum())
-        self._n_trees = self._vertex_count(tails, heads) - len(selected)
 
         forest_tails = self._labels_of(tails[selected])
         forest_heads = self._labels_of(heads[selected])

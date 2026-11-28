@@ -55,6 +55,9 @@ VertexResult = Union[np.ndarray, pd.Series, "polars.DataFrame"]
 
 OUTPUT_TYPES = ("numpy", "pandas", "polars")
 
+# Largest vertex index, edge count or vertex label of the uint32 arrays
+_UINT32_MAX = int(np.iinfo(np.uint32).max)
+
 
 def _resolve_output(output: str | None, return_series: bool) -> str:
     """Return the output type of a method, from its `output` and `return_series`
@@ -292,8 +295,12 @@ class _Graph(_Picklable):
         orientation: str,
         permute: bool,
         verbose: bool,
+        compressed: bool = True,
     ) -> None:
         """Build the graph from standardized edges (NumPy-backed pandas DataFrame).
+
+        With `compressed=False`, the CSR/CSC arrays are not built (empty), for
+        the algorithms which only use the edge list.
 
         `weight` is None for an unweighted graph.
         """
@@ -327,30 +334,45 @@ class _Graph(_Picklable):
                 + 1
             )
             self._n_vertices_init = self._n_vertices
+            if self._n_vertices > _UINT32_MAX:
+                raise ValueError(
+                    f"the graph has vertex labels larger than {_UINT32_MAX - 1}: "
+                    "use permute=True"
+                )
 
         # convert to CSR ('out') or CSC ('in')
         _check_orientation(orientation)
         self._orientation = orientation
-        convert = (
-            convert_graph_to_csr_float64
-            if orientation == "out"
-            else convert_graph_to_csc_float64
-        )
-        if weight is None:
-            # the conversion needs a data column, unused for an unweighted graph
-            weight_col = "_dummy_weight"
-            edges_tmp = self._edges.assign(**{weight_col: 1.0})
+        if not compressed:
+            self._indptr = np.zeros(1, dtype=np.uint32)
+            self._indices = np.empty(0, dtype=np.uint32)
+            self._edge_weights = None
         else:
-            weight_col = weight
-            edges_tmp = self._edges
-        indptr, indices, data = convert(
-            edges_tmp, tail, head, weight_col, self._n_vertices
-        )
-        self._indptr = indptr.astype(np.uint32, copy=False)
-        self._indices = indices.astype(np.uint32, copy=False)
-        self._edge_weights = (
-            None if weight is None else data.astype(DTYPE_PY, copy=False)
-        )
+            if weight is None:
+                # the conversion needs a data column, unused for an unweighted
+                # graph: the tail column, with the cheaper uint32 conversion,
+                # rather than a copy of the edges with a new weight column
+                convert = (
+                    convert_graph_to_csr_uint32
+                    if orientation == "out"
+                    else convert_graph_to_csc_uint32
+                )
+                data_col = tail
+            else:
+                convert = (
+                    convert_graph_to_csr_float64
+                    if orientation == "out"
+                    else convert_graph_to_csc_float64
+                )
+                data_col = weight
+            indptr, indices, data = convert(
+                self._edges, tail, head, data_col, self._n_vertices
+            )
+            self._indptr = indptr.astype(np.uint32, copy=False)
+            self._indices = indices.astype(np.uint32, copy=False)
+            self._edge_weights = (
+                None if weight is None else data.astype(DTYPE_PY, copy=False)
+            )
 
         self._path_links = None
         self._path_links_permuted = None
@@ -382,8 +404,11 @@ class _Graph(_Picklable):
         order of their labels."""
         tails = np.asarray(self._edges[tail])
         heads = np.asarray(self._edges[head])
-        labels, inverse = np.unique(np.concatenate((tails, heads)), return_inverse=True)
-        inverse = inverse.reshape(-1)
+        # pd.factorize is a hash-based renumbering, several times faster than
+        # np.unique(return_inverse=True), which sorts all the values
+        inverse, labels = pd.factorize(np.concatenate((tails, heads)), sort=True)
+        labels = np.asarray(labels)
+        inverse = inverse.astype(np.uint32, copy=False)
         data = {tail: inverse[: len(tails)], head: inverse[len(tails) :]}
         if weight is not None:
             data[weight] = np.asarray(self._edges[weight])
@@ -462,13 +487,38 @@ class _Graph(_Picklable):
 
     # ------------------------------------------------------------ vertex labels
 
+    @property
+    def _large_labels(self) -> bool:
+        """Whether some vertex labels do not fit in uint32."""
+        return self._labels is not None and bool(self._labels[-1] > _UINT32_MAX)
+
+    @property
+    def _label_dtype(self) -> type:
+        """Dtype of the vertex labels in the results: uint32 when they all fit,
+        int64 otherwise (negative or large labels)."""
+        if self._labels is None:
+            return np.uint32
+        if self._negative_labels or self._large_labels:
+            return self._labels.dtype.type
+        return np.uint32
+
     def _check_output(self, output: str) -> None:
-        """An array indexed by vertex cannot hold negative vertex labels."""
-        if self._negative_labels and output == "numpy":
+        """An array indexed by vertex cannot hold negative vertex labels, nor
+        labels that do not fit in uint32 (it would have one element per integer
+        up to the largest label)."""
+        if output != "numpy":
+            return
+        if self._negative_labels:
             raise ValueError(
                 "the graph has negative vertex labels: the result cannot be an "
                 "array indexed by vertex, use output='pandas' "
                 "(return_series=True) or output='polars'"
+            )
+        if self._large_labels:
+            raise ValueError(
+                f"the graph has vertex labels larger than {_UINT32_MAX}: the "
+                "result cannot be an array indexed by vertex, use "
+                "output='pandas' (return_series=True) or output='polars'"
             )
 
     def _internal_vertex(self, vertex_idx: int) -> int:
@@ -527,10 +577,10 @@ class _Graph(_Picklable):
 
     def _path_labels(self, internal: np.ndarray) -> np.ndarray:
         """Return the labels of the vertices of a path: uint32 unless some labels
-        are negative."""
+        are negative or do not fit in uint32."""
         labels = self._labels_of(internal)
-        if self._labels is not None and not self._negative_labels:
-            labels = labels.astype(np.uint32)
+        if self._labels is not None:
+            labels = labels.astype(self._label_dtype, copy=False)
         return labels
 
     def _edge_positions(self, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
@@ -631,7 +681,7 @@ class _VertexGraph(_Graph):
             self._path_links[self._labels] = linked_labels
         else:
             # in the order of the vertex labels, like the Series or DataFrame
-            self._path_links = linked_labels.astype(np.uint32)
+            self._path_links = linked_labels.astype(self._label_dtype, copy=False)
 
     # ------------------------------------------------------------ public methods
 
@@ -1562,7 +1612,75 @@ class HyperpathGenerating(_Picklable):
                 raise ValueError(f"column '{col}' should be nonnegative")
 
 
-class BFS(_VertexGraph):
+def _check_sentinel(sentinel) -> None:
+    """Checks the sentinel value of the algorithms returning predecessors."""
+    if not isinstance(sentinel, int):  # pyright: ignore[reportUnnecessaryIsInstance]
+        raise TypeError(f"sentinel must be an integer, got {type(sentinel).__name__}")
+    if sentinel >= 0:
+        raise ValueError(f"sentinel must be negative, got {sentinel}")
+    if sentinel < np.iinfo(np.int32).min or sentinel > np.iinfo(np.int32).max:
+        raise ValueError(
+            f"sentinel must fit in int32 range [{np.iinfo(np.int32).min}, "
+            f"{np.iinfo(np.int32).max}], got {sentinel}"
+        )
+
+
+class _PredecessorGraph(_VertexGraph):
+    """Base class of the searches returning the predecessor of each vertex
+    (BFS, DFS): the unreachable vertices get a negative sentinel value."""
+
+    _sentinel: int
+
+    def _init_predecessor_graph(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, edges, tail, head, orientation, check_edges, permute, verbose, sentinel
+    ) -> None:
+        """Check the sentinel and build the graph, without weights."""
+        _check_sentinel(sentinel)
+        self._sentinel = sentinel
+
+        if check_edges:
+            self._check_edges(edges, tail, head)
+        # Convert to standardized NumPy-backed pandas DataFrame, without weights
+        edges = standardize_graph_dataframe(edges, tail, head)
+        self._build_graph(edges, tail, head, None, orientation, permute, verbose)
+
+        if self._labels is not None and np.any(self._labels == self._sentinel):
+            raise ValueError(
+                f"sentinel {self._sentinel} is also a vertex label: "
+                "use another sentinel value"
+            )
+
+    @property
+    def UNREACHABLE(self) -> int:  # pylint: disable=invalid-name
+        """The sentinel value, returned for the vertices without predecessor."""
+        return self._sentinel
+
+    def _predecessor_result(
+        self, predecessors: np.ndarray, path_tracking: bool, output: str
+    ) -> VertexResult:
+        """Store the path tree and return the predecessors, given on the internal
+        indices (int32, with the sentinel), with the vertex labels. They stay
+        int32 unless some labels do not fit in it."""
+        reachable = predecessors != self._sentinel
+
+        if path_tracking:
+            # the vertices without predecessor are linked to themselves
+            path_links = np.arange(self._n_vertices, dtype=np.uint32)
+            path_links[reachable] = predecessors[reachable].astype(np.uint32)
+        else:
+            path_links = None
+        self._set_path_links(path_links, output)
+
+        if self._labels is not None:
+            # predecessors with their original labels
+            int32 = np.iinfo(np.int32)
+            if self._labels[0] < int32.min or self._labels[-1] > int32.max:
+                predecessors = predecessors.astype(np.int64)
+            predecessors[reachable] = self._labels[predecessors[reachable]]
+        return self._vertex_result(predecessors, "predecessor", self._sentinel, output)
+
+
+class BFS(_PredecessorGraph):
     """Breadth-first search, for the paths with the fewest edges in a directed
     graph.
 
@@ -1627,36 +1745,9 @@ class BFS(_VertexGraph):
         verbose: bool = False,
         sentinel: int = -9999,
     ) -> None:
-        # Validate sentinel value (runtime check for callers without type checking)
-        if not isinstance(sentinel, int):  # pyright: ignore[reportUnnecessaryIsInstance]
-            raise TypeError(
-                f"sentinel must be an integer, got {type(sentinel).__name__}"
-            )
-        if sentinel >= 0:
-            raise ValueError(f"sentinel must be negative, got {sentinel}")
-        if sentinel < np.iinfo(np.int32).min or sentinel > np.iinfo(np.int32).max:
-            raise ValueError(
-                f"sentinel must fit in int32 range [{np.iinfo(np.int32).min}, "
-                f"{np.iinfo(np.int32).max}], got {sentinel}"
-            )
-        self._sentinel = sentinel
-
-        if check_edges:
-            self._check_edges(edges, tail, head)
-        # Convert to standardized NumPy-backed pandas DataFrame, without weights
-        edges = standardize_graph_dataframe(edges, tail, head)
-        self._build_graph(edges, tail, head, None, orientation, permute, verbose)
-
-        if self._labels is not None and np.any(self._labels == self._sentinel):
-            raise ValueError(
-                f"sentinel {self._sentinel} is also a vertex label: "
-                "use another sentinel value"
-            )
-
-    @property
-    def UNREACHABLE(self) -> int:  # pylint: disable=invalid-name
-        """The sentinel value, returned for the vertices without predecessor."""
-        return self._sentinel
+        self._init_predecessor_graph(
+            edges, tail, head, orientation, check_edges, permute, verbose, sentinel
+        )
 
     def run(
         self,
@@ -1709,38 +1800,10 @@ class BFS(_VertexGraph):
             self._n_vertices,
             self._sentinel,
         )
-        reachable = predecessors != self._sentinel
-
-        if path_tracking:
-            # the vertices without predecessor are linked to themselves
-            path_links = np.arange(self._n_vertices, dtype=np.uint32)
-            path_links[reachable] = predecessors[reachable].astype(np.uint32)
-        else:
-            path_links = None
-        self._set_path_links(path_links, output)
-
-        if self._labels is not None:
-            # predecessors with their original labels
-            predecessors[reachable] = self._labels[predecessors[reachable]].astype(
-                np.int32
-            )
-        return self._vertex_result(predecessors, "predecessor", self._sentinel, output)
+        return self._predecessor_result(predecessors, path_tracking, output)
 
 
-def _check_sentinel(sentinel) -> None:
-    """Checks the sentinel value of the algorithms returning predecessors."""
-    if not isinstance(sentinel, int):  # pyright: ignore[reportUnnecessaryIsInstance]
-        raise TypeError(f"sentinel must be an integer, got {type(sentinel).__name__}")
-    if sentinel >= 0:
-        raise ValueError(f"sentinel must be negative, got {sentinel}")
-    if sentinel < np.iinfo(np.int32).min or sentinel > np.iinfo(np.int32).max:
-        raise ValueError(
-            f"sentinel must fit in int32 range [{np.iinfo(np.int32).min}, "
-            f"{np.iinfo(np.int32).max}], got {sentinel}"
-        )
-
-
-class DFS(_VertexGraph):
+class DFS(_PredecessorGraph):
     """Depth-first search in a directed graph.
 
     The search is iterative, so it is not limited by the depth of the call
@@ -1817,26 +1880,10 @@ class DFS(_VertexGraph):
         verbose: bool = False,
         sentinel: int = -9999,
     ) -> None:
-        _check_sentinel(sentinel)
-        self._sentinel = sentinel
         self._order: np.ndarray | None = None
-
-        if check_edges:
-            self._check_edges(edges, tail, head)
-        # Convert to standardized NumPy-backed pandas DataFrame, without weights
-        edges = standardize_graph_dataframe(edges, tail, head)
-        self._build_graph(edges, tail, head, None, orientation, permute, verbose)
-
-        if self._labels is not None and np.any(self._labels == self._sentinel):
-            raise ValueError(
-                f"sentinel {self._sentinel} is also a vertex label: "
-                "use another sentinel value"
-            )
-
-    @property
-    def UNREACHABLE(self) -> int:  # pylint: disable=invalid-name
-        """The sentinel value, returned for the vertices without predecessor."""
-        return self._sentinel
+        self._init_predecessor_graph(
+            edges, tail, head, orientation, check_edges, permute, verbose, sentinel
+        )
 
     def run(
         self,
@@ -1892,22 +1939,7 @@ class DFS(_VertexGraph):
             self._sentinel,
         )
         self._order = order
-        reachable = predecessors != self._sentinel
-
-        if path_tracking:
-            # the vertices without predecessor are linked to themselves
-            path_links = np.arange(self._n_vertices, dtype=np.uint32)
-            path_links[reachable] = predecessors[reachable].astype(np.uint32)
-        else:
-            path_links = None
-        self._set_path_links(path_links, output)
-
-        if self._labels is not None:
-            # predecessors with their original labels
-            predecessors[reachable] = self._labels[predecessors[reachable]].astype(
-                np.int32
-            )
-        return self._vertex_result(predecessors, "predecessor", self._sentinel, output)
+        return self._predecessor_result(predecessors, path_tracking, output)
 
     def get_path(self, vertex_idx: int) -> np.ndarray | None:
         """Return the path between a vertex and the vertex of the last run in the
@@ -1953,10 +1985,7 @@ class DFS(_VertexGraph):
             return None
         if self._labels is None:
             return self._order.copy()
-        vertices = self._labels[self._order]
-        if self._labels[0] >= 0:
-            vertices = vertices.astype(np.uint32)
-        return vertices
+        return self._labels[self._order].astype(self._label_dtype, copy=False)
 
 
 # Initial capacity of the priority queues of the single pair algorithms: they
@@ -2354,16 +2383,17 @@ class AStar(_PairGraph):
             values = np.asarray(heuristic)
             if not np.issubdtype(values.dtype, np.number):
                 raise TypeError("the heuristic should be a numeric array")
+            if self._negative_labels or self._large_labels:
+                raise ValueError(
+                    "the graph has negative vertex labels, or labels larger than "
+                    f"{_UINT32_MAX}: the heuristic should be a pandas Series "
+                    "indexed by vertex"
+                )
             if values.ndim != 1 or len(values) != self._n_vertices_init:
                 raise ValueError(
                     "the heuristic array should have one element per integer "
                     "between 0 and the largest vertex identifier: "
                     f"{self._n_vertices_init}, got shape {values.shape}"
-                )
-            if self._negative_labels:
-                raise ValueError(
-                    "the graph has negative vertex labels: the heuristic should be "
-                    "a pandas Series indexed by vertex"
                 )
             values = values.astype(DTYPE_PY, copy=False)
             if self._labels is not None:

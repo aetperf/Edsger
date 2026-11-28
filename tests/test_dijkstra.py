@@ -87,3 +87,41 @@ def test_negative_vertex_label_with_permutation(algo):
     path_lengths = algo(edges, permute=True).run(vertex_idx=0, return_series=True)
 
     assert path_lengths.to_dict() == {-1: np.inf, 0: 0.0, 1: 1.0, 2: 2.0}
+
+
+@pytest.mark.parametrize("module_name", ["dijkstra", "dijkstra_nodec"])
+def test_negative_weight_low_level(module_name):
+    """The low-level functions do not check the weights: a negative weight is
+    detected when its edge is relaxed, with or without decrease-key."""
+    import importlib
+
+    module = importlib.import_module(f"edsger.{module_name}")
+    indptr = np.array([0, 2, 3, 3], dtype=np.uint32)
+    indices = np.array([1, 2, 2], dtype=np.uint32)
+    data = np.array([5.0, 1.0, -10.0])
+    with pytest.raises(ValueError, match="negative"):
+        module.compute_sssp(indptr, indices, data, 0, 3, 3)
+
+
+@pytest.mark.parametrize("lazy", [True, False])
+def test_early_termination_random(lazy):
+    """The path lengths of the termination nodes are the ones of a full run,
+    duplicate and unreachable termination nodes included."""
+    rng = np.random.default_rng(42)
+    for _ in range(20):
+        n = int(rng.integers(5, 200))
+        m = int(rng.integers(1, 4 * n))
+        edges = pd.DataFrame(
+            {
+                "tail": rng.integers(0, n, m),
+                "head": rng.integers(0, n, m),
+                "weight": rng.integers(0, 5, m).astype(float),
+            }
+        )
+        sp = Dijkstra(edges, lazy=lazy)
+        full = sp.run(0)
+        targets = rng.integers(0, len(full), int(rng.integers(1, 8)))
+        targets = np.append(targets, targets[0])
+        np.testing.assert_array_equal(
+            sp.run(0, termination_nodes=targets), full[targets]
+        )

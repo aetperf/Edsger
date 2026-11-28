@@ -513,3 +513,40 @@ def test_hits_katz_kernels_invalid():
         katz_csc(indptr, indices, data, True, np.ones(4), 0.1, 1e-9, 100)
     with pytest.raises(ValueError, match="pointer array"):
         katz_csc(indptr[:1], indices, data, True, np.ones(0), 0.1, 1e-9, 100)
+
+
+def test_personalization_not_a_vertex():
+    """Without permutation, an integer below the vertex count with no edge is
+    not a vertex: it cannot get personalization mass."""
+    edges = pd.DataFrame({"tail": [0, 3], "head": [3, 0]})
+    with pytest.raises(ValueError, match="not found"):
+        Centrality(edges).pagerank(personalization={0: 1.0, 1: 1.0})
+
+
+@pytest.mark.parametrize("permute", [False, True])
+@pytest.mark.parametrize("weight", [None, "weight"])
+def test_csr_from_csc(permute, weight):
+    """The CSR arrays, built from the sorted edges, are the transpose of the CSC
+    arrays (stable sort of the CSC edges by tail)."""
+    rng = np.random.default_rng(0)
+    n, m = 30, 120
+    scale = 3 if permute else 1
+    edges = pd.DataFrame(
+        {
+            "tail": rng.integers(0, n, m) * scale,
+            "head": rng.integers(0, n, m) * scale,
+            "weight": rng.random(m) + 0.1,
+        }
+    )
+    c = Centrality(edges, weight=weight, permute=permute)
+    indptr, indices, data = c._get_csr()
+
+    vertex_count = len(c._indptr) - 1
+    csc_heads = np.repeat(np.arange(vertex_count), np.diff(c._indptr))
+    order = np.argsort(c._indices, kind="stable")
+    ref_indptr = np.zeros(vertex_count + 1, dtype=np.int64)
+    np.cumsum(np.bincount(c._indices, minlength=vertex_count), out=ref_indptr[1:])
+    np.testing.assert_array_equal(indptr, ref_indptr)
+    np.testing.assert_array_equal(indices, csc_heads[order])
+    if weight is not None:
+        np.testing.assert_array_equal(data, c._data[order])

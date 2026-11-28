@@ -23,6 +23,86 @@ cimport numpy as cnp
 from edsger.commons cimport check_graph_arguments
 import numpy as np
 
+
+cdef size_t _bfs(
+        const cnp.uint32_t* indptr,
+        const cnp.uint32_t* indices,
+        size_t start,
+        cnp.uint32_t* queue,
+        cnp.int8_t* visited,
+        cnp.int32_t* links) noexcept nogil:
+    """
+    Breadth-first search from the start vertex, on a graph given in a
+    compressed sparse format: forward on the CSR arrays, backward on the CSC
+    arrays. All the public functions call this one.
+
+    input
+    =====
+    * const cnp.uint32_t* indptr : pointers in the CSR/CSC format
+    * const cnp.uint32_t* indices : indices in the CSR/CSC format
+    * size_t start : start vertex index
+    * cnp.uint32_t* queue : work array of vertex_count elements; its first
+      elements are then the reached vertices, in discovery order (output)
+    * cnp.int8_t* visited : array of vertex_count zeros; the reached vertices
+      are then set to 1 (output)
+    * cnp.int32_t* links : predecessor (CSR) or successor (CSC) of each reached
+      vertex but the start vertex (output), or NULL
+
+    output
+    ======
+    * size_t : number of reached vertices, start vertex included
+    """
+    cdef:
+        size_t vert_idx, adj_vert_idx, idx
+        size_t queue_head = 0, queue_tail = 1
+
+    visited[start] = 1
+    queue[0] = <cnp.uint32_t>start
+
+    while queue_head < queue_tail:
+        vert_idx = queue[queue_head]
+        queue_head += 1
+
+        for idx in range(<size_t>indptr[vert_idx], <size_t>indptr[vert_idx + 1]):
+            adj_vert_idx = <size_t>indices[idx]
+            if visited[adj_vert_idx] == 0:
+                visited[adj_vert_idx] = 1
+                if links != NULL:
+                    links[adj_vert_idx] = <cnp.int32_t>vert_idx
+                queue[queue_tail] = <cnp.uint32_t>adj_vert_idx
+                queue_tail += 1
+
+    return queue_tail
+
+
+cdef cnp.ndarray _bfs_links(
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        int start_vert_idx,
+        int vertex_count,
+        int sentinel):
+    """Check the arguments, allocate the arrays and return the links of a
+    BFS."""
+    cdef:
+        cnp.uint32_t[::1] queue
+        cnp.int8_t[::1] visited
+        cnp.int32_t[::1] links
+
+    # bounds checking is disabled in this module
+    check_graph_arguments(indptr, indices, -1, start_vert_idx, vertex_count)
+
+    queue = np.empty(vertex_count, dtype=np.uint32)
+    visited = np.zeros(vertex_count, dtype=np.int8)
+    links_array = np.full(vertex_count, sentinel, dtype=np.int32)
+    links = links_array
+
+    with nogil:
+        _bfs(&indptr[0], &indices[0], <size_t>start_vert_idx,
+             &queue[0], &visited[0], &links[0])
+
+    return links_array
+
+
 cpdef cnp.ndarray bfs_csr(
         cnp.uint32_t[::1] csr_indptr,
         cnp.uint32_t[::1] csr_indices,
@@ -52,48 +132,7 @@ cpdef cnp.ndarray bfs_csr(
         of vertex i in the BFS tree. Unreachable vertices and the start
         vertex have the sentinel value.
     """
-
-    cdef:
-        size_t tail_vert_idx, head_vert_idx, idx
-        size_t queue_head = 0, queue_tail = 0
-        size_t start = <size_t>start_vert_idx
-        cnp.uint32_t[::1] queue
-        cnp.int8_t[::1] visited
-        cnp.int32_t[::1] predecessors
-
-    # Allocate arrays
-    # bounds checking is disabled in this module
-    check_graph_arguments(csr_indptr, csr_indices, -1, start_vert_idx, vertex_count)
-
-    queue = np.empty(vertex_count, dtype=np.uint32)
-    visited = np.zeros(vertex_count, dtype=np.int8)
-    predecessors = np.full(vertex_count, sentinel, dtype=np.int32)
-
-    with nogil:
-        # Initialize: mark start vertex as visited and enqueue it
-        visited[start] = 1
-        queue[queue_tail] = start
-        queue_tail += 1
-
-        # BFS main loop
-        while queue_head < queue_tail:
-            tail_vert_idx = queue[queue_head]
-            queue_head += 1
-
-            # Process all outgoing edges from tail_vert_idx
-            for idx in range(<size_t>csr_indptr[tail_vert_idx],
-                             <size_t>csr_indptr[tail_vert_idx + 1]):
-                head_vert_idx = <size_t>csr_indices[idx]
-
-                # If not visited, mark as visited and enqueue
-                if visited[head_vert_idx] == 0:
-                    visited[head_vert_idx] = 1
-                    predecessors[head_vert_idx] = <int>tail_vert_idx
-                    queue[queue_tail] = head_vert_idx
-                    queue_tail += 1
-
-    # Convert to numpy array
-    return np.asarray(predecessors)
+    return _bfs_links(csr_indptr, csr_indices, start_vert_idx, vertex_count, sentinel)
 
 
 cpdef cnp.ndarray bfs_csc(
@@ -125,48 +164,7 @@ cpdef cnp.ndarray bfs_csc(
         of vertex i in the BFS tree (since we're traversing backward).
         Unreachable vertices and the start vertex have the sentinel value.
     """
-
-    cdef:
-        size_t tail_vert_idx, head_vert_idx, idx
-        size_t queue_head = 0, queue_tail = 0
-        size_t start = <size_t>start_vert_idx
-        cnp.uint32_t[::1] queue
-        cnp.int8_t[::1] visited
-        cnp.int32_t[::1] predecessors
-
-    # Allocate arrays
-    # bounds checking is disabled in this module
-    check_graph_arguments(csc_indptr, csc_indices, -1, start_vert_idx, vertex_count)
-
-    queue = np.empty(vertex_count, dtype=np.uint32)
-    visited = np.zeros(vertex_count, dtype=np.int8)
-    predecessors = np.full(vertex_count, sentinel, dtype=np.int32)
-
-    with nogil:
-        # Initialize: mark start vertex as visited and enqueue it
-        visited[start] = 1
-        queue[queue_tail] = start
-        queue_tail += 1
-
-        # BFS main loop (processing incoming edges using CSC)
-        while queue_head < queue_tail:
-            head_vert_idx = queue[queue_head]
-            queue_head += 1
-
-            # Process all incoming edges to head_vert_idx
-            for idx in range(<size_t>csc_indptr[head_vert_idx],
-                             <size_t>csc_indptr[head_vert_idx + 1]):
-                tail_vert_idx = <size_t>csc_indices[idx]
-
-                # If not visited, mark as visited and enqueue
-                if visited[tail_vert_idx] == 0:
-                    visited[tail_vert_idx] = 1
-                    predecessors[tail_vert_idx] = <int>head_vert_idx
-                    queue[queue_tail] = tail_vert_idx
-                    queue_tail += 1
-
-    # Convert to numpy array
-    return np.asarray(predecessors)
+    return _bfs_links(csc_indptr, csc_indices, start_vert_idx, vertex_count, sentinel)
 
 
 cpdef tuple bfs_reorder_csr(
@@ -175,11 +173,7 @@ cpdef tuple bfs_reorder_csr(
         int start_vert_idx,
         int vertex_count):
     """
-    Compute BFS vertex reordering for cache optimization.
-
-    Vertices are reordered based on BFS discovery order from the start vertex.
-    This improves cache locality for Dijkstra's algorithm since vertices
-    are processed in approximately BFS order.
+    Compute a vertex reordering in BFS discovery order, for cache locality.
 
     Parameters
     ----------
@@ -205,65 +199,35 @@ cpdef tuple bfs_reorder_csr(
     -----
     - The start vertex gets new_id = 0
     - Vertices discovered earlier in BFS get lower new_ids
-    - Unreachable vertices are assigned IDs at the end
+    - Unreachable vertices are assigned IDs at the end, in increasing order
     """
 
     cdef:
-        size_t tail_vert_idx, head_vert_idx, idx
-        size_t queue_head = 0, queue_tail = 0
-        size_t start = <size_t>start_vert_idx
-        size_t new_id = 0
-        size_t i
-        cnp.uint32_t[::1] queue
+        size_t i, new_id
+        cnp.uint32_t[::1] inverse_permutation
         cnp.int8_t[::1] visited
         cnp.uint32_t[::1] permutation
-        cnp.uint32_t[::1] inverse_permutation
 
-    # Allocate arrays
     # bounds checking is disabled in this module
     check_graph_arguments(csr_indptr, csr_indices, -1, start_vert_idx, vertex_count)
 
-    queue = np.empty(vertex_count, dtype=np.uint32)
+    # the BFS queue is the inverse permutation of the reached vertices
+    inverse_permutation = np.empty(vertex_count, dtype=np.uint32)
     visited = np.zeros(vertex_count, dtype=np.int8)
     permutation = np.empty(vertex_count, dtype=np.uint32)
-    inverse_permutation = np.empty(vertex_count, dtype=np.uint32)
 
     with nogil:
-        # Initialize: mark start vertex as visited and enqueue it
-        visited[start] = 1
-        queue[queue_tail] = start
-        queue_tail += 1
+        new_id = _bfs(&csr_indptr[0], &csr_indices[0], <size_t>start_vert_idx,
+                      &inverse_permutation[0], &visited[0], NULL)
 
-        # Assign new_id to start vertex
-        permutation[start] = new_id
-        inverse_permutation[new_id] = start
-        new_id += 1
-
-        # BFS main loop
-        while queue_head < queue_tail:
-            tail_vert_idx = queue[queue_head]
-            queue_head += 1
-
-            # Process all outgoing edges from tail_vert_idx
-            for idx in range(<size_t>csr_indptr[tail_vert_idx],
-                             <size_t>csr_indptr[tail_vert_idx + 1]):
-                head_vert_idx = <size_t>csr_indices[idx]
-
-                # If not visited, mark as visited, assign new_id, and enqueue
-                if visited[head_vert_idx] == 0:
-                    visited[head_vert_idx] = 1
-                    permutation[head_vert_idx] = new_id
-                    inverse_permutation[new_id] = head_vert_idx
-                    new_id += 1
-                    queue[queue_tail] = head_vert_idx
-                    queue_tail += 1
-
-        # Assign IDs to unreachable vertices (at the end)
+        # unreachable vertices at the end
         for i in range(<size_t>vertex_count):
             if visited[i] == 0:
-                permutation[i] = new_id
-                inverse_permutation[new_id] = i
+                inverse_permutation[new_id] = <cnp.uint32_t>i
                 new_id += 1
+
+        for i in range(<size_t>vertex_count):
+            permutation[inverse_permutation[i]] = <cnp.uint32_t>i
 
     return (np.asarray(permutation), np.asarray(inverse_permutation))
 

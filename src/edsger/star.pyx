@@ -36,6 +36,7 @@ cdef functions:
 import numpy as np
 cimport numpy as cnp
 
+UINT32_MAX = np.iinfo(np.uint32).max
 
 cdef _get_vertex_indices(edges, tail, head, vertex_count):
     """
@@ -59,16 +60,28 @@ cdef _get_vertex_indices(edges, tail, head, vertex_count):
     -------
     tuple[numpy.ndarray, numpy.ndarray]
     """
-    tail_indices = edges[tail].values.astype(np.uint32)
-    head_indices = edges[head].values.astype(np.uint32)
+    # the indices and the CSR/CSC pointers are uint32 arrays
+    if vertex_count > UINT32_MAX:
+        raise ValueError(
+            f"the vertex count {vertex_count} is larger than {UINT32_MAX}"
+        )
+    if len(edges) > UINT32_MAX:
+        raise ValueError(
+            f"the edge count {len(edges)} is larger than {UINT32_MAX}"
+        )
 
-    # a negative index is a very large one once converted to uint32
-    if len(tail_indices) > 0 and (
-        tail_indices.max() >= vertex_count or head_indices.max() >= vertex_count
+    tails = edges[tail].values
+    heads = edges[head].values
+    # checked before the conversion, which would wrap the invalid values
+    if len(tails) > 0 and (
+        min(tails.min(), heads.min()) < 0
+        or max(tails.max(), heads.max()) >= vertex_count
     ):
         raise ValueError(
             "vertex indices should be non-negative and smaller than the vertex count"
         )
+    tail_indices = tails.astype(np.uint32)
+    head_indices = heads.astype(np.uint32)
 
     return tail_indices, head_indices
 

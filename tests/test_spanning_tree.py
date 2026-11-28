@@ -295,3 +295,17 @@ def test_kruskal_kernel_invalid():
         kruskal(tails, heads, np.array([0, -1, 1], dtype=np.int64), 3)
     with pytest.raises(ValueError, match="more than"):
         kruskal(tails, heads, np.arange(4, dtype=np.int64), 3)
+
+
+def test_run_twice():
+    """The forest is computed once, the second run returns the same result."""
+    edges = pd.DataFrame(
+        {"tail": [0, 1, 2, 0], "head": [1, 2, 0, 3], "weight": [1.0, 2.0, 0.5, 3.0]}
+    )
+    mst = MinimumSpanningTree(edges)
+    first = mst.run()
+    second = mst.run(output="numpy")
+    np.testing.assert_array_equal(first["tail"], second[0])
+    np.testing.assert_array_equal(first["weight"], second[2])
+    assert mst.total_weight == 4.5
+    assert mst.n_trees == 1

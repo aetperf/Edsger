@@ -62,7 +62,7 @@ cdef extern from "prefetch_compat.h":
     int PREFETCH_T1
 
 
-cdef void init_pqueue(
+cdef int init_pqueue(
         PriorityQueue* pqueue,
         size_t heap_length,
         size_t element_count) noexcept nogil:
@@ -75,6 +75,11 @@ cdef void init_pqueue(
     * size_t length : length (maximum size) of the heap
     * size_t element_count : element count
 
+    output
+    ======
+    * int : 0 on success, -1 if a memory allocation failed (nothing is then
+      left allocated)
+
     assumptions
     ===========
     * heap_length <= element_count
@@ -86,12 +91,18 @@ cdef void init_pqueue(
     pqueue.element_count = element_count
     pqueue.A = <size_t*> thp_alloc(heap_length * sizeof(size_t))
     pqueue.Elements = <Element*> thp_alloc(element_count * sizeof(Element))
+    if pqueue.A == NULL or pqueue.Elements == NULL:
+        free_pqueue(pqueue)
+        pqueue.A = NULL
+        pqueue.Elements = NULL
+        return -1
 
     for i in range(heap_length):
         pqueue.A[i] = heap_length
         _initialize_element(pqueue, i)
     for i in range(heap_length, element_count):
         _initialize_element(pqueue, i)
+    return 0
 
 
 cdef void _initialize_element(

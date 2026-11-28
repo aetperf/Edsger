@@ -62,6 +62,10 @@ def get_compiler_flags():
                 "-msse4.2",  # Enable SSE4.2 instructions (most modern CPUs support this)
                 "-mavx2",  # Enable AVX2 if your CPU supports it (comment out if not)
             ]
+            if is_portable_build():
+                # Distributed binaries: baseline instruction set only
+                cpu_flags = ("-march=native", "-mtune=native", "-msse4.2", "-mavx2")
+                compile_args = [f for f in compile_args if f not in cpu_flags]
             link_args = [
                 "-flto",  # Link-time optimization
                 "-Wl,-O1",  # Optimize linker output
@@ -91,6 +95,9 @@ def get_compiler_flags():
                 "/Gw",  # Optimize global data
                 "/Qspectre-",  # Disable Spectre mitigations for performance
             ]
+            if is_portable_build():
+                # Distributed binaries: baseline instruction set only (SSE2)
+                compile_args.remove("/arch:AVX2")
             link_args = [
                 "/LTCG",  # Link-time code generation
                 "/OPT:REF",  # Eliminate unreferenced functions/data

@@ -89,56 +89,65 @@ cpdef void compute_SF_in(
     # initialization
     u_i_vec[<size_t>dest_vert_index] = 0.0
 
+    cdef:
+        int status
+        DTYPE_t u_r
+        size_t h_a_count
+        cnp.uint32_t[::1] edge_indices_view
+        # vertex frequency (inverse of the maximum delay)
+        DTYPE_t[::1] f_i_view
+        DTYPE_t[::1] u_j_c_a_view
+        DTYPE_t[::1] v_i_view
+        # edge belonging to the hyperpath
+        cnp.uint8_t[::1] h_a_view
+
     # vertex properties
-    # vertex frequency (inverse of the maximum delay)
     f_i_vec = np.zeros(vertex_count, dtype=DTYPE_PY)
-    u_j_c_a_vec = DTYPE_INF_PY * np.ones(edge_count, dtype=DTYPE_PY)
-    v_i_vec = np.zeros(vertex_count, dtype=DTYPE_PY)  # vertex volume
+    f_i_view = f_i_vec
+    u_j_c_a_vec = np.full(edge_count, DTYPE_INF_PY, dtype=DTYPE_PY)
+    u_j_c_a_view = u_j_c_a_vec
 
     # edge properties
-    # Use uint8 explicitly to match Cython cnp.uint8_t[::1] type declaration
-    h_a_vec = np.zeros(edge_count, dtype=np.uint8)  # edge belonging to hyperpath
+    h_a_vec = np.zeros(edge_count, dtype=np.uint8)
+    h_a_view = h_a_vec
 
     # first pass #
     # ---------- #
 
-    _SF_in_first_pass_full(
-        csc_indptr,
-        csc_edge_idx,
-        c_a_vec,
-        f_a_vec,
-        tail_indices,
-        u_i_vec,
-        f_i_vec,
-        u_j_c_a_vec,
-        h_a_vec,
-        dest_vert_index
-    )
+    with nogil:
+        status = _SF_in_first_pass_full(
+            csc_indptr,
+            csc_edge_idx,
+            c_a_vec,
+            f_a_vec,
+            tail_indices,
+            u_i_vec,
+            f_i_view,
+            u_j_c_a_view,
+            h_a_view,
+            dest_vert_index
+        )
+    if status != 0:
+        raise MemoryError("the priority queue could not be allocated")
 
     # second pass #
     # ----------- #
 
-    cdef:
-        DTYPE_t u_r, _v_a_new, _v_i, u_i
-        size_t i, h_a_count
-        cnp.uint32_t vert_idx
-
-    v_i_vec = np.zeros(vertex_count, dtype=DTYPE_PY)  # vertex volume
-
+    # vertex volume (the last value of an origin given several times)
+    v_i_vec = np.zeros(vertex_count, dtype=DTYPE_PY)
+    demand_idx = np.asarray(demand_indices)
+    v_i_vec[demand_idx] = np.asarray(demand_values)
+    v_i_view = v_i_vec
+    # smallest travel time from an origin
     u_r = DTYPE_INF_PY
-    for i, vert_idx in enumerate(demand_indices):
-        v_i_vec[<size_t>vert_idx] = demand_values[i]
-        u_i = u_i_vec[<size_t>vert_idx]
-        if u_i < u_r:
-            u_r = u_i
+    if len(demand_idx) > 0:
+        u_r = np.min(np.asarray(u_i_vec)[demand_idx])
 
     # if the destination can be reached from any of the origins
     if u_r < DTYPE_INF_PY:
 
         # make sure f_i values are not zero
-        f_i_vec = np.where(
-            f_i_vec < MIN_FREQ_PY, MIN_FREQ_PY, f_i_vec
-        )
+        np.maximum(f_i_vec, MIN_FREQ_PY, out=f_i_vec)
 
         # sort the links with descreasing order of u_j + c_a
         # Use direct indexing instead of masked arrays for deterministic behavior
@@ -147,21 +156,22 @@ cpdef void compute_SF_in(
         h_a_count = len(hyperpath_indices)
         values_to_sort = -u_j_c_a_vec[hyperpath_indices]
         sorted_positions = np.argsort(values_to_sort, kind='stable')
-        edge_indices = hyperpath_indices[sorted_positions]
+        edge_indices_view = hyperpath_indices[sorted_positions]
 
-        _SF_in_second_pass(
-            edge_indices,
-            tail_indices,
-            head_indices,
-            v_i_vec,
-            v_a_vec,
-            f_i_vec,
-            f_a_vec,
-            h_a_count
-        )
+        with nogil:
+            _SF_in_second_pass(
+                edge_indices_view,
+                tail_indices,
+                head_indices,
+                v_i_view,
+                v_a_vec,
+                f_i_view,
+                f_a_vec,
+                h_a_count
+            )
 
 
-cdef void _SF_in_first_pass_full(
+cdef int _SF_in_first_pass_full(
     cnp.uint32_t[::1] csc_indptr,
     cnp.uint32_t[::1] csc_edge_idx,
     DTYPE_t[::1] c_a_vec,
@@ -172,10 +182,12 @@ cdef void _SF_in_first_pass_full(
     DTYPE_t[::1] u_j_c_a_vec,
     cnp.uint8_t[::1] h_a_vec,
     int dest_vert_index,
-) nogil:
+) noexcept nogil:
     """SF in first pass.
 
     Note : all vertices are visited.
+
+    Returns 0 on success, -1 if the priority queue could not be allocated.
     """
 
     cdef:
@@ -184,10 +196,12 @@ cdef void _SF_in_first_pass_full(
         ElementState edge_state
         size_t i, edge_idx, tail_vert_idx
         DTYPE_t u_j_c_a, u_i, f_i, beta, u_i_new, f_a
+        DTYPE_t inf = DTYPE_INF
 
     # initialization of the heap elements
     # all nodes have INFINITY key and UNLABELED state
-    pq.init_pqueue(&pqueue, <size_t>edge_count, <size_t>edge_count)
+    if pq.init_pqueue(&pqueue, <size_t>edge_count, <size_t>edge_count) != 0:
+        return -1
 
     # only the incoming edges of the target vertex are inserted into the
     # priority queue
@@ -212,7 +226,7 @@ cdef void _SF_in_first_pass_full(
             f_i = f_i_vec[tail_vert_idx]
 
             # compute the beta coefficient
-            if (u_i < DTYPE_INF) | (f_i > 0.0):
+            if (u_i < inf) | (f_i > 0.0):
 
                 beta = f_i * u_i
 
@@ -259,6 +273,7 @@ cdef void _SF_in_first_pass_full(
                     u_j_c_a_vec[edge_idx] = u_j_c_a
 
     pq.free_pqueue(&pqueue)
+    return 0
 
 
 cdef void _SF_in_second_pass(
@@ -270,7 +285,7 @@ cdef void _SF_in_second_pass(
     DTYPE_t[::1] f_i_vec,
     DTYPE_t[::1] f_a_vec,
     size_t h_a_count
-) nogil:
+) noexcept nogil:
     """SF in second_pass.
     """
 

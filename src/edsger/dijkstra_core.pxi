@@ -27,6 +27,7 @@ import numpy as np
 
 from edsger.commons import DTYPE_PY
 from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
+from libc.stdlib cimport calloc, free
 from edsger.pq_4ary_inline cimport (
     HeapNode, HEAP_OFFSET, HEAP_SENTINELS, heap_alloc, heap_grow, heap_free,
     sift_down, sift_up, prefetch_t0, thp_alloc, thp_free)
@@ -63,9 +64,15 @@ cdef int _dijkstra(
     decreasing, so that an extracted entry is stale, and skipped, if and only
     if its key is larger than the path length of its vertex. With
     non-negative edge weights, each vertex is scanned once and each edge is
-    relaxed at most once. The number of insertions is bounded accordingly, so
-    that the algorithm stops, with an error code, on a graph with negative
-    weights, on which it could otherwise loop forever.
+    relaxed at most once.
+
+    A negative edge weight is detected when the edge is relaxed: the path
+    length of its head vertex is then smaller than the one of the vertex being
+    scanned. The algorithm stops with an error code, in both variants: it would
+    otherwise corrupt the heap (LAZY = 0) or possibly loop forever (LAZY = 1).
+
+    With termination nodes, the algorithm stops once all of them have been
+    scanned: their path lengths are then final.
 
     input
     =====
@@ -86,20 +93,19 @@ cdef int _dijkstra(
 
     output
     ======
-    * int : 0 on success, -1 if a memory allocation failed, -2 if more
-      entries were inserted than is possible with non-negative edge weights
-      (LAZY = 1 only)
+    * int : 0 on success, -1 if a memory allocation failed, -2 if a negative
+      edge weight was found
     """
 
     cdef:
         size_t size, i, idx, edge_end, tail_vert_idx, head_vert_idx
-        size_t next_vert_idx, next_idx, visited_count
-        size_t iteration_count = 0
-        size_t check_frequency = 16
+        size_t next_vert_idx, next_idx
+        # early termination: number of distinct termination nodes not scanned
+        # yet, and a flag for each vertex telling whether it is one of them
+        size_t targets_left = 0
+        cnp.uint8_t* is_target = NULL
         size_t capacity = heap_length if heap_length > 0 else 1
         size_t pos_bytes = vertex_count * sizeof(cnp.uint32_t)
-        size_t insert_count = 1  # the origin vertex
-        size_t insert_count_max = <size_t>indptr[vertex_count] + 1
         DTYPE_t tail_vert_val, head_vert_val, head_vert_val_old
         DTYPE_t inf = DTYPE_INF
         cnp.uint32_t* pos = NULL
@@ -121,6 +127,18 @@ cdef int _dijkstra(
             thp_free(pos, pos_bytes)
         return -1
     heap = heap_base + HEAP_OFFSET
+
+    if termination_count > 0:
+        is_target = <cnp.uint8_t*> calloc(vertex_count, sizeof(cnp.uint8_t))
+        if is_target == NULL:
+            if not LAZY:
+                thp_free(pos, pos_bytes)
+            heap_free(heap_base, capacity)
+            return -1
+        for i in range(termination_count):
+            if not is_target[termination_nodes[i]]:
+                is_target[termination_nodes[i]] = 1
+                targets_left += 1
 
     # all vertices have an INFINITY path length
     for i in range(vertex_count):
@@ -170,18 +188,13 @@ cdef int _dijkstra(
         if LAZY and tail_vert_val > dist[tail_vert_idx]:
             continue
 
-        # Check for early termination every check_frequency iterations. The
-        # path length of a vertex is final as soon as it is not larger than
-        # the key that has just been extracted.
-        if termination_count > 0:
-            iteration_count += 1
-            if iteration_count % check_frequency == 0:
-                visited_count = 0
-                for i in range(termination_count):
-                    if dist[termination_nodes[i]] <= tail_vert_val:
-                        visited_count += 1
-                if visited_count == termination_count:
-                    break
+        # Early termination: the path length of a vertex is final when it is
+        # scanned (each vertex is scanned once, stale entries are skipped
+        # above), the search stops once all the termination nodes are.
+        if is_target != NULL and is_target[tail_vert_idx]:
+            targets_left -= 1
+            if targets_left == 0:
+                break
 
         # loop on outgoing edges
         edge_end = indptr[tail_vert_idx + 1]
@@ -189,6 +202,13 @@ cdef int _dijkstra(
 
             head_vert_idx = indices[idx]
             head_vert_val = tail_vert_val + data[idx]
+            if head_vert_val < tail_vert_val:
+                # negative edge weight: the path length of a scanned vertex
+                # could be improved, decrease-key would then corrupt the heap.
+                # Leave the main loop.
+                status = -2
+                size = 0
+                break
             head_vert_val_old = dist[head_vert_idx]
 
             if head_vert_val < head_vert_val_old:
@@ -197,13 +217,6 @@ cdef int _dijkstra(
                     # insert a new entry: first visit of the vertex, or any
                     # improvement of its path length without decrease-key
                     prefetch_t0(<void*>&indptr[head_vert_idx])
-                    if LAZY:
-                        insert_count += 1
-                        if insert_count > insert_count_max:
-                            # negative edge weights: leave the main loop
-                            status = -2
-                            size = 0
-                            break
                     if size == capacity:
                         heap_base_new = heap_grow(heap_base, capacity, 2 * capacity)
                         if heap_base_new == NULL:
@@ -225,6 +238,7 @@ cdef int _dijkstra(
                     path[head_vert_idx] = <cnp.uint32_t>tail_vert_idx
 
     # cleanup
+    free(is_target)
     if not LAZY:
         thp_free(pos, pos_bytes)
     heap_free(heap_base, capacity)

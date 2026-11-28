@@ -30,7 +30,107 @@ cimport numpy as cnp
 import numpy as np
 
 from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
-from edsger.commons import DTYPE_PY
+from edsger.commons import DTYPE_INF_PY, DTYPE_PY
+
+
+cdef void _bellman_ford(
+        const cnp.uint32_t* indptr,
+        const cnp.uint32_t* indices,
+        const DTYPE_t* data,
+        DTYPE_t* dist,
+        cnp.uint32_t* path,
+        cnp.uint8_t* active,
+        size_t vertex_count) noexcept nogil:
+    """
+    Bellman-Ford algorithm on a graph given in a compressed sparse format: SSSP
+    on the CSR arrays, STSP on the CSC arrays. All the public functions call
+    this one.
+
+    Each round scans the vertices in index order and relaxes their edges, at
+    most vertex_count - 1 rounds, until a round changes nothing. Only the
+    active vertices are scanned: the ones whose path length improved since
+    they were last scanned, the other ones would relax their edges with the
+    same value again, which changes nothing. The path lengths after each round
+    are those of the plain algorithm, which scans all the vertices.
+
+    input
+    =====
+    * const cnp.uint32_t* indptr : pointers in the CSR/CSC format
+    * const cnp.uint32_t* indices : indices in the CSR/CSC format
+    * const DTYPE_t* data : edge weights in the CSR/CSC format
+    * DTYPE_t* dist : path lengths, DTYPE_INF except 0 for the origin (input),
+      shortest path lengths (output)
+    * cnp.uint32_t* path : predecessor/successor of each vertex (output), or
+      NULL if the paths are not tracked
+    * cnp.uint8_t* active : 1 for the origin vertex, 0 for the other ones
+    * size_t vertex_count : vertex count
+    """
+    cdef:
+        size_t vert_idx, adj_vert_idx, idx, idx_end
+        DTYPE_t vert_val, new_dist
+        bint changed
+
+    for _ in range(vertex_count - 1):
+        changed = False
+        for vert_idx in range(vertex_count):
+            if not active[vert_idx]:
+                continue
+            active[vert_idx] = 0
+            vert_val = dist[vert_idx]
+            idx_end = <size_t>indptr[vert_idx + 1]
+            for idx in range(<size_t>indptr[vert_idx], idx_end):
+                adj_vert_idx = <size_t>indices[idx]
+                new_dist = vert_val + data[idx]
+                if dist[adj_vert_idx] > new_dist:
+                    dist[adj_vert_idx] = new_dist
+                    active[adj_vert_idx] = 1
+                    if path != NULL:
+                        path[adj_vert_idx] = <cnp.uint32_t>vert_idx
+                    changed = True
+        if not changed:
+            break
+
+
+cdef cnp.ndarray _run(
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        DTYPE_t[::1] data,
+        cnp.uint32_t[::1] path,
+        int origin_vert_idx,
+        int vertex_count,
+        str path_name):
+    """
+    Check the arguments, allocate the output and call _bellman_ford. `path`
+    may be None.
+    """
+    cdef:
+        DTYPE_t[::1] dist
+        cnp.uint8_t[::1] active
+        cnp.uint32_t* path_ptr = NULL
+
+    # bounds checking is disabled in this module
+    check_graph_arguments(
+        indptr, indices, data.shape[0], origin_vert_idx, vertex_count)
+    if path is not None:
+        if path.shape[0] < vertex_count:
+            raise ValueError(
+                f"the {path_name} array has {path.shape[0]} elements for "
+                f"{vertex_count} vertices"
+            )
+        path_ptr = &path[0]
+
+    # the output array is allocated once the arguments have been checked
+    path_lengths = np.full(vertex_count, DTYPE_INF_PY, dtype=DTYPE_PY)
+    dist = path_lengths
+    dist[origin_vert_idx] = 0.0
+    active = np.zeros(vertex_count, dtype=np.uint8)
+    active[origin_vert_idx] = 1
+
+    with nogil:
+        _bellman_ford(&indptr[0], &indices[0], &data[0], &dist[0], path_ptr,
+                      &active[0], <size_t>vertex_count)
+
+    return path_lengths
 
 
 cpdef cnp.ndarray compute_bf_sssp(
@@ -63,53 +163,8 @@ cpdef cnp.ndarray compute_bf_sssp(
     path_lengths : cnp.ndarray
         shortest path length for each vertex
     """
-
-    cdef:
-        size_t tail_vert_idx, head_vert_idx, idx, v
-        DTYPE_t tail_vert_val, new_dist
-        cnp.ndarray[DTYPE_t, ndim=1] dist
-        size_t source = <size_t>source_vert_idx
-        bint changed
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(
-        csr_indptr, csr_indices, csr_data.shape[0], source_vert_idx, vertex_count)
-
-    # the output array is allocated once the arguments have been checked
-    dist = np.full(vertex_count, DTYPE_INF, dtype=DTYPE_PY)
-
-    # Initialize source distance
-    dist[source] = 0.0
-
-    with nogil:
-        # Relax edges V-1 times
-        for v in range(<size_t>(vertex_count - 1)):
-            changed = False
-
-            # Iterate through all vertices
-            for tail_vert_idx in range(<size_t>vertex_count):
-                tail_vert_val = dist[tail_vert_idx]
-
-                # Skip if vertex is unreachable
-                if tail_vert_val == DTYPE_INF:
-                    continue
-
-                # Relax edges from this vertex
-                for idx in range(<size_t>csr_indptr[tail_vert_idx],
-                                 <size_t>csr_indptr[tail_vert_idx + 1]):
-
-                    head_vert_idx = <size_t>csr_indices[idx]
-                    new_dist = tail_vert_val + csr_data[idx]
-
-                    if dist[head_vert_idx] > new_dist:
-                        dist[head_vert_idx] = new_dist
-                        changed = True
-
-            # Early termination if no changes
-            if not changed:
-                break
-
-    return dist
+    return _run(csr_indptr, csr_indices, csr_data, None, source_vert_idx,
+                vertex_count, "predecessor")
 
 
 cpdef cnp.ndarray compute_bf_sssp_w_path(
@@ -147,59 +202,8 @@ cpdef cnp.ndarray compute_bf_sssp_w_path(
     path_lengths : cnp.ndarray
         shortest path length for each vertex
     """
-
-    cdef:
-        size_t tail_vert_idx, head_vert_idx, idx, v
-        DTYPE_t tail_vert_val, new_dist
-        cnp.ndarray[DTYPE_t, ndim=1] dist
-        size_t source = <size_t>source_vert_idx
-        bint changed
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(
-        csr_indptr, csr_indices, csr_data.shape[0], source_vert_idx, vertex_count)
-    if predecessor.shape[0] < vertex_count:
-        raise ValueError(
-            f"the predecessor array has {predecessor.shape[0]} elements for "
-            f"{vertex_count} vertices"
-        )
-
-    # the output array is allocated once the arguments have been checked
-    dist = np.full(vertex_count, DTYPE_INF, dtype=DTYPE_PY)
-
-    # Initialize source distance
-    dist[source] = 0.0
-
-    with nogil:
-        # Relax edges V-1 times
-        for v in range(<size_t>(vertex_count - 1)):
-            changed = False
-
-            # Iterate through all vertices
-            for tail_vert_idx in range(<size_t>vertex_count):
-                tail_vert_val = dist[tail_vert_idx]
-
-                # Skip if vertex is unreachable
-                if tail_vert_val == DTYPE_INF:
-                    continue
-
-                # Relax edges from this vertex
-                for idx in range(<size_t>csr_indptr[tail_vert_idx],
-                                 <size_t>csr_indptr[tail_vert_idx + 1]):
-
-                    head_vert_idx = <size_t>csr_indices[idx]
-                    new_dist = tail_vert_val + csr_data[idx]
-
-                    if dist[head_vert_idx] > new_dist:
-                        dist[head_vert_idx] = new_dist
-                        predecessor[head_vert_idx] = tail_vert_idx
-                        changed = True
-
-            # Early termination if no changes
-            if not changed:
-                break
-
-    return dist
+    return _run(csr_indptr, csr_indices, csr_data, predecessor, source_vert_idx,
+                vertex_count, "predecessor")
 
 
 cpdef cnp.ndarray compute_bf_stsp(
@@ -232,53 +236,8 @@ cpdef cnp.ndarray compute_bf_stsp(
     path_lengths : cnp.ndarray
         shortest path length for each vertex
     """
-
-    cdef:
-        size_t tail_vert_idx, head_vert_idx, idx, v
-        DTYPE_t head_vert_val, new_dist
-        cnp.ndarray[DTYPE_t, ndim=1] dist
-        size_t target = <size_t>target_vert_idx
-        bint changed
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(
-        csc_indptr, csc_indices, csc_data.shape[0], target_vert_idx, vertex_count)
-
-    # the output array is allocated once the arguments have been checked
-    dist = np.full(vertex_count, DTYPE_INF, dtype=DTYPE_PY)
-
-    # Initialize target distance
-    dist[target] = 0.0
-
-    with nogil:
-        # Relax edges V-1 times
-        for v in range(<size_t>(vertex_count - 1)):
-            changed = False
-
-            # Iterate through all vertices (reversed for incoming edges)
-            for head_vert_idx in range(<size_t>vertex_count):
-                head_vert_val = dist[head_vert_idx]
-
-                # Skip if vertex is unreachable
-                if head_vert_val == DTYPE_INF:
-                    continue
-
-                # Relax incoming edges to this vertex
-                for idx in range(<size_t>csc_indptr[head_vert_idx],
-                                 <size_t>csc_indptr[head_vert_idx + 1]):
-
-                    tail_vert_idx = <size_t>csc_indices[idx]
-                    new_dist = head_vert_val + csc_data[idx]
-
-                    if dist[tail_vert_idx] > new_dist:
-                        dist[tail_vert_idx] = new_dist
-                        changed = True
-
-            # Early termination if no changes
-            if not changed:
-                break
-
-    return dist
+    return _run(csc_indptr, csc_indices, csc_data, None, target_vert_idx,
+                vertex_count, "successor")
 
 
 cpdef cnp.ndarray compute_bf_stsp_w_path(
@@ -316,59 +275,8 @@ cpdef cnp.ndarray compute_bf_stsp_w_path(
     path_lengths : cnp.ndarray
         shortest path length for each vertex
     """
-
-    cdef:
-        size_t tail_vert_idx, head_vert_idx, idx, v
-        DTYPE_t head_vert_val, new_dist
-        cnp.ndarray[DTYPE_t, ndim=1] dist
-        size_t target = <size_t>target_vert_idx
-        bint changed
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(
-        csc_indptr, csc_indices, csc_data.shape[0], target_vert_idx, vertex_count)
-    if successor.shape[0] < vertex_count:
-        raise ValueError(
-            f"the successor array has {successor.shape[0]} elements for "
-            f"{vertex_count} vertices"
-        )
-
-    # the output array is allocated once the arguments have been checked
-    dist = np.full(vertex_count, DTYPE_INF, dtype=DTYPE_PY)
-
-    # Initialize target distance
-    dist[target] = 0.0
-
-    with nogil:
-        # Relax edges V-1 times
-        for v in range(<size_t>(vertex_count - 1)):
-            changed = False
-
-            # Iterate through all vertices (reversed for incoming edges)
-            for head_vert_idx in range(<size_t>vertex_count):
-                head_vert_val = dist[head_vert_idx]
-
-                # Skip if vertex is unreachable
-                if head_vert_val == DTYPE_INF:
-                    continue
-
-                # Relax incoming edges to this vertex
-                for idx in range(<size_t>csc_indptr[head_vert_idx],
-                                 <size_t>csc_indptr[head_vert_idx + 1]):
-
-                    tail_vert_idx = <size_t>csc_indices[idx]
-                    new_dist = head_vert_val + csc_data[idx]
-
-                    if dist[tail_vert_idx] > new_dist:
-                        dist[tail_vert_idx] = new_dist
-                        successor[tail_vert_idx] = head_vert_idx
-                        changed = True
-
-            # Early termination if no changes
-            if not changed:
-                break
-
-    return dist
+    return _run(csc_indptr, csc_indices, csc_data, successor, target_vert_idx,
+                vertex_count, "successor")
 
 
 cpdef bint detect_negative_cycle(
@@ -402,6 +310,7 @@ cpdef bint detect_negative_cycle(
     cdef:
         size_t tail_vert_idx, head_vert_idx, idx
         DTYPE_t tail_vert_val, new_dist
+        DTYPE_t inf = DTYPE_INF
         bint has_negative_cycle = False
 
     # bounds checking is disabled in this module
@@ -418,7 +327,7 @@ cpdef bint detect_negative_cycle(
             tail_vert_val = dist_matrix[tail_vert_idx]
 
             # Skip if vertex is unreachable
-            if tail_vert_val == DTYPE_INF:
+            if tail_vert_val == inf:
                 continue
 
             # Check edges from this vertex
@@ -477,6 +386,7 @@ cpdef bint detect_negative_cycle_csc(
     cdef:
         size_t head_vert_idx, tail_vert_idx, idx
         DTYPE_t new_dist
+        DTYPE_t inf = DTYPE_INF
         bint has_negative_cycle = False
 
     # bounds checking is disabled in this module
@@ -491,7 +401,7 @@ cpdef bint detect_negative_cycle_csc(
         # Iterate over destination vertices (CSC organization)
         for head_vert_idx in range(<size_t>vertex_count):
             # Skip unreachable vertices
-            if stsp_dist[head_vert_idx] == DTYPE_INF:
+            if stsp_dist[head_vert_idx] == inf:
                 continue
 
             # Check all incoming edges to this vertex

@@ -1,4 +1,4 @@
-""" Priority queue based on a minimum binary heap. Header file.
+""" Priority queue based on a minimum 4-ary heap. Header file.
 """
 
 cimport numpy as cnp
@@ -15,10 +15,10 @@ cdef struct PriorityQueue:
     size_t length  # number of elements in the array (heap capacity)
     size_t size  # number of elements in the heap
     size_t element_count  # total number of elements (for deallocation)
-    size_t* A  # array storing the binary tree
+    size_t* A  # array storing the 4-ary tree
     Element* Elements  # array storing the elements
 
-cdef void init_pqueue(PriorityQueue*, size_t, size_t) noexcept nogil
+cdef int init_pqueue(PriorityQueue*, size_t, size_t) noexcept nogil
 cdef void free_pqueue(PriorityQueue*) noexcept nogil
 cdef void insert(PriorityQueue*, size_t, DTYPE_t) noexcept nogil
 cdef DTYPE_t peek(PriorityQueue*) noexcept nogil

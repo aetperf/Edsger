@@ -690,3 +690,43 @@ def test_bfs_sentinel_validation():
     # Test sentinel outside int32 range (should fail)
     with pytest.raises(ValueError, match="sentinel must fit in int32 range"):
         BFS(edges, sentinel=-(10**15))
+
+
+def test_cython_module_tests():
+    """The tests written in bfs.pyx."""
+    from edsger import bfs as bfs_module
+
+    bfs_module.test_bfs_csr_01()
+    bfs_module.test_bfs_csc_01()
+    bfs_module.test_bfs_unreachable()
+    bfs_module.test_bfs_reorder_01()
+    bfs_module.test_bfs_reorder_unreachable()
+
+
+def test_bfs_matches_scipy():
+    """Reached vertices and BFS levels against scipy, both orientations."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import breadth_first_order, shortest_path
+
+    rng = np.random.default_rng(7)
+    for _ in range(20):
+        n = int(rng.integers(2, 100))
+        m = int(rng.integers(1, 3 * n))
+        edges = pd.DataFrame(
+            {"tail": rng.integers(0, n, m), "head": rng.integers(0, n, m)}
+        )
+        n = int(edges.max().max()) + 1
+        adj = coo_matrix(
+            (np.ones(m), (edges["tail"], edges["head"])), shape=(n, n)
+        ).tocsr()
+        for orientation, matrix in (("out", adj), ("in", adj.T.tocsr())):
+            bfs = BFS(edges, orientation=orientation)
+            pred = bfs.run(0)
+            reached = np.flatnonzero(pred != bfs.UNREACHABLE)
+            order = breadth_first_order(matrix, 0, return_predecessors=False)
+            np.testing.assert_array_equal(
+                np.sort(np.append(reached, 0)), np.sort(order)
+            )
+            # each link goes one BFS level up
+            levels = shortest_path(matrix, indices=0, unweighted=True)
+            np.testing.assert_array_equal(levels[pred[reached]], levels[reached] - 1)
