@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## Version 0.3.2 (2026-11-28)
 
 ### Breaking Changes
 - The `edges` property returns a new DataFrame rebuilt from the compressed graph, sorted by (tail, head), with uint32 vertex indices and float64 weights, instead of the stored edges with the input dtypes
