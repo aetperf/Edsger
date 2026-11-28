@@ -125,3 +125,20 @@ def test_early_termination_random(lazy):
         np.testing.assert_array_equal(
             sp.run(0, termination_nodes=targets), full[targets]
         )
+
+
+@pytest.mark.parametrize("lazy", [True, False])
+def test_infinite_weights(lazy):
+    """An edge with an infinite weight cannot be used. The modules are built
+    with -Ofast, which implies -ffinite-math-only: this checks that the
+    compiler does not break the comparisons with infinity."""
+    edges = pd.DataFrame(
+        {
+            "tail": [0, 0, 1, 2, 3],
+            "head": [1, 2, 3, 3, 4],
+            "weight": [1.0, np.inf, 2.0, 1.0, np.inf],
+        }
+    )
+    sp = Dijkstra(edges, lazy=lazy)
+    np.testing.assert_array_equal(sp.run(0), [0.0, 1.0, np.inf, 3.0, np.inf])
+    np.testing.assert_array_equal(sp.run(0, termination_nodes=[3, 4]), [3.0, np.inf])

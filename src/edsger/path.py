@@ -523,6 +523,7 @@ class _Graph(_Picklable):
 
     def _internal_vertex(self, vertex_idx: int) -> int:
         """Return the internal index of a vertex given by its label."""
+        _check_vertex_type(vertex_idx)
         if self._labels is not None:
             position = int(np.searchsorted(self._labels, vertex_idx))
             if position == len(self._labels) or self._labels[position] != vertex_idx:
@@ -727,6 +728,7 @@ class _VertexGraph(_Graph):
             assert self._path_links_permuted is not None
             position = self._internal_vertex(vertex_idx)
             return compute_path(self._path_links_permuted, position)
+        _check_vertex_type(vertex_idx)
         return compute_path(self._path_links, vertex_idx)
 
     def get_path_edges(self, vertex_idx: int, output: str = "pandas") -> Any:
@@ -885,12 +887,7 @@ class Dijkstra(_VertexGraph):
         """Check the termination nodes and return their internal indices."""
         if termination_nodes is None:
             return None
-        try:
-            nodes = np.array(termination_nodes, dtype=np.int64)
-        except (ValueError, TypeError, OverflowError) as exc:
-            raise TypeError(
-                "argument 'termination_nodes' must be array-like of integers"
-            ) from exc
+        nodes = _integer_array(termination_nodes, "termination_nodes")
         if nodes.ndim != 1:
             raise ValueError("argument 'termination_nodes' must be 1-dimensional")
         if len(nodes) == 0:
@@ -1062,12 +1059,7 @@ class Dijkstra(_VertexGraph):
         """
         output = _resolve_output(output, False)
         self._check_output(output)
-        try:
-            vertex_labels = np.array(vertices, dtype=np.int64)
-        except (ValueError, TypeError, OverflowError) as exc:
-            raise TypeError(
-                "argument 'vertices' must be array-like of integers"
-            ) from exc
+        vertex_labels = _integer_array(vertices, "vertices")
         if vertex_labels.ndim != 1:
             raise ValueError("argument 'vertices' must be 1-dimensional")
         sources = self._internal_vertices(vertex_labels, "vertex", "vertices")
@@ -1327,6 +1319,42 @@ class BellmanFord(_VertexGraph):
         return self._has_negative_cycle
 
 
+def _check_vertex_type(vertex_idx) -> None:
+    """A vertex is given by an integer label: a float such as 1.7 would be
+    truncated silently."""
+    if isinstance(vertex_idx, bool) or not isinstance(vertex_idx, numbers.Integral):
+        raise TypeError(
+            f"a vertex should be an integer, got {type(vertex_idx).__name__}"
+        )
+
+
+def _integer_array(values, name: str) -> np.ndarray:
+    """An array-like of vertex labels as an int64 array: floats, booleans and
+    non-numeric values are rejected rather than converted."""
+    try:
+        array = np.asarray(values)
+    except (ValueError, TypeError) as exc:
+        raise TypeError(f"argument '{name}' must be array-like of integers") from exc
+    if array.size == 0:
+        # np.asarray([]) is a float array
+        return array.astype(np.int64)
+    if array.dtype == np.bool_ or not np.issubdtype(array.dtype, np.integer):
+        raise TypeError(f"argument '{name}' must be array-like of integers")
+    if array.dtype == np.uint64 and array.max() > np.iinfo(np.int64).max:
+        raise ValueError(f"argument '{name}' has values too large for int64")
+    return array.astype(np.int64, copy=False)
+
+
+def _as_list(value) -> list:
+    """A scalar or a sequence (list, tuple, NumPy array, pandas Series) as a
+    list, of Python scalars for an array."""
+    if isinstance(value, (np.ndarray, pd.Series)):
+        return np.asarray(value).reshape(-1).tolist()
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
 class HyperpathGenerating(_Picklable):
     """Spiess and Florian's algorithm, for the optimal strategies (hyperpaths)
     in a frequency-based transit network.
@@ -1407,6 +1435,8 @@ class HyperpathGenerating(_Picklable):
         check_edges: bool = False,
         orientation: str = "in",
     ) -> None:
+        # the arguments are checked before any work on the edges
+        _check_orientation(orientation)
         # load the edges
         if check_edges:
             self._check_edges(edges, tail, head, trav_time, freq)
@@ -1415,21 +1445,23 @@ class HyperpathGenerating(_Picklable):
             edges, tail, head, trav_time=trav_time, freq=freq
         )
         self.edge_count = len(self._edges)
+        if self.edge_count == 0:
+            raise ValueError("the graph has no edge")
+
+        # NaN values would be kept by the clipping below, and silently give
+        # wrong results: checked even without check_edges, in linear time
+        for col in (trav_time, freq):
+            if np.isnan(np.asarray(self._edges[col], dtype=np.float64)).any():
+                raise ValueError(f"edges['{col}'] should not have any NaN value")
 
         # remove inf values if any, and values close to zero
-        self._edges[trav_time] = np.where(
-            self._edges[trav_time] > DTYPE_INF_PY, DTYPE_INF_PY, self._edges[trav_time]
-        )
-        self._edges[trav_time] = np.where(
-            self._edges[trav_time] < A_VERY_SMALL_TIME_INTERVAL_PY,
+        self._edges[trav_time] = np.clip(
+            np.asarray(self._edges[trav_time], dtype=DTYPE_PY),
             A_VERY_SMALL_TIME_INTERVAL_PY,
-            self._edges[trav_time],
+            DTYPE_INF_PY,
         )
-        self._edges[freq] = np.where(
-            self._edges[freq] > INF_FREQ_PY, INF_FREQ_PY, self._edges[freq]
-        )
-        self._edges[freq] = np.where(
-            self._edges[freq] < MIN_FREQ_PY, MIN_FREQ_PY, self._edges[freq]
+        self._edges[freq] = np.clip(
+            np.asarray(self._edges[freq], dtype=DTYPE_PY), MIN_FREQ_PY, INF_FREQ_PY
         )
 
         # create an edge index column
@@ -1438,9 +1470,7 @@ class HyperpathGenerating(_Picklable):
         self._edges[data_col] = self._edges.index
 
         # convert to CSR/CSC format
-        self.vertex_count = self._edges[[tail, head]].max().max() + 1
-        if orientation not in ["in", "out"]:
-            raise ValueError("orientation should be either 'in' or 'out'")
+        self.vertex_count = int(self._edges[[tail, head]].max().max()) + 1
         self._orientation = orientation
         if self._orientation == "out":
             fs_indptr, _, fs_data = convert_graph_to_csr_uint32(
@@ -1455,11 +1485,12 @@ class HyperpathGenerating(_Picklable):
             self.__indptr = rs_indptr.astype(np.uint32)
             self._edge_idx = rs_data.astype(np.uint32)
 
-        # edge attributes
-        self._trav_time = np.asarray(self._edges[trav_time]).astype(DTYPE_PY)
-        self._freq = np.asarray(self._edges[freq]).astype(DTYPE_PY)
-        self._tail = np.asarray(self._edges[tail]).astype(np.uint32)
-        self._head = np.asarray(self._edges[head]).astype(np.uint32)
+        # edge attributes (copies: the columns may be read-only, and are not
+        # those of the edges dataframe the user may modify)
+        self._trav_time = np.array(self._edges[trav_time], dtype=DTYPE_PY)
+        self._freq = np.array(self._edges[freq], dtype=DTYPE_PY)
+        self._tail = np.array(self._edges[tail], dtype=np.uint32)
+        self._head = np.array(self._edges[head], dtype=np.uint32)
 
         # node attribute
         self.u_i_vec = None
@@ -1490,11 +1521,11 @@ class HyperpathGenerating(_Picklable):
 
         Parameters
         ----------
-        origin : int or list of int
+        origin : int, or list, tuple or array of int
             The origin vertex, or the origin vertices, of the demand.
         destination : int
             The destination vertex.
-        volume : float or list of float
+        volume : float, or list, tuple or array of float
             The demand from each origin to the destination: non-negative numbers,
             as many as origins.
         return_inf : bool, optional (default=False)
@@ -1510,25 +1541,14 @@ class HyperpathGenerating(_Picklable):
             If a vertex is not in the graph, if a volume is negative or NaN, or if
             the origins and the volumes do not have the same length.
         """
-        # column storing the resulting edge volumes
-        self._edges["volume"] = 0.0
-        self.u_i_vec = None
-
-        # vertex least travel time
-        u_i_vec = DTYPE_INF_PY * np.ones(self.vertex_count, dtype=DTYPE_PY)
-
-        # input check
-        if not isinstance(volume, list):
-            volume = [volume]
-
         if self._orientation == "out":
             raise NotImplementedError(
                 "one-to-many Spiess & Florian's algorithm not implemented yet"
             )
 
-        # Only "in" orientation is supported currently
-        if not isinstance(origin, list):
-            origin = [origin]
+        # input check, before the results of the previous run are cleared
+        origin = _as_list(origin)
+        volume = _as_list(volume)
         if len(origin) != len(volume):
             raise ValueError(
                 f"origin and volume should have the same length, "
@@ -1544,6 +1564,13 @@ class HyperpathGenerating(_Picklable):
             raise TypeError("argument 'return_inf' should be a bool")
 
         demand_values = np.array(volume, dtype=DTYPE_PY)
+
+        # column storing the resulting edge volumes
+        self._edges["volume"] = 0.0
+        self.u_i_vec = None
+
+        # vertex least travel time
+        u_i_vec = np.full(self.vertex_count, DTYPE_INF_PY, dtype=DTYPE_PY)
 
         # The edge volumes are computed in their own array and then stored in the
         # edges dataframe: with the copy-on-write of pandas 3, the values of a column

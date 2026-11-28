@@ -1495,3 +1495,73 @@ def test_bfs_sentinel_must_not_be_a_vertex_label():
 
     predecessors = BFS(edges, permute=True, sentinel=-1).run(0, return_series=True)
     assert predecessors.to_dict() == {-9999: -1, 0: -1, 1: 0}
+
+
+def _sf_edges():
+    return pd.DataFrame(
+        data={
+            "tail": [0, 0, 1],
+            "head": [2, 1, 2],
+            "trav_time": [25.0, 7.0, 10.0],
+            "freq": [1 / 12, 1 / 12, 1 / 6],
+        }
+    )
+
+
+@pytest.mark.parametrize("col", ["trav_time", "freq"])
+def test_SF_nan_rejected(col):
+    """NaN values are rejected even without check_edges: the clipping keeps
+    them and the run would silently return zero volumes."""
+    edges = _sf_edges()
+    edges.loc[1, col] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        HyperpathGenerating(edges)
+
+
+def test_SF_empty_graph():
+    edges = _sf_edges().iloc[:0]
+    with pytest.raises(ValueError, match="no edge"):
+        HyperpathGenerating(edges)
+
+
+def test_SF_vertex_count_is_int():
+    assert type(HyperpathGenerating(_sf_edges()).vertex_count) is int
+
+
+@pytest.mark.parametrize("container", [tuple, np.array, pd.Series])
+def test_SF_array_like_origins(container):
+    hp = HyperpathGenerating(_sf_edges())
+    hp.run(origin=container([0, 1]), destination=2, volume=container([100.0, 50.0]))
+    np.testing.assert_allclose(hp.edges["volume"].values, [50.0, 50.0, 100.0])
+
+
+def test_SF_failed_run_keeps_previous_result():
+    """The arguments are checked before the previous results are cleared."""
+    hp = HyperpathGenerating(_sf_edges())
+    hp.run(origin=0, destination=2, volume=100.0)
+    with pytest.raises(ValueError):
+        hp.run(origin=5, destination=2, volume=1.0)
+    np.testing.assert_allclose(hp.edges["volume"].values, [50.0, 50.0, 50.0])
+    assert hp.u_i_vec is not None
+
+
+@pytest.mark.parametrize("permute", [False, True])
+def test_float_vertex_rejected(permute):
+    """A float vertex would be truncated: 1.7 is not vertex 1."""
+    edges = pd.DataFrame({"tail": [0, 1], "head": [1, 2], "weight": [1.0, 1.0]})
+    sp = Dijkstra(edges, permute=permute)
+    with pytest.raises(TypeError, match="integer"):
+        sp.run(1.7)  # type: ignore
+    with pytest.raises(TypeError, match="integer"):
+        sp.run(True)  # type: ignore
+    with pytest.raises(TypeError, match="integer"):
+        sp.run(0, termination_nodes=[2.9])
+    with pytest.raises(TypeError, match="integer"):
+        sp.run_many([0.0, 1.0])
+    sp.run(0, path_tracking=True)
+    with pytest.raises(TypeError, match="integer"):
+        sp.get_path(2.0)  # type: ignore
+    # NumPy integers are vertices
+    np.testing.assert_array_equal(
+        sp.run(np.int64(0), termination_nodes=np.array([2], dtype=np.uint32)), [2.0]
+    )
