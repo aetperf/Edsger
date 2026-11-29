@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## Version 0.3.3 (2026-11-29)
 
 ### Breaking Changes
 - Python 3.10 is no longer supported (end of life in October 2026): Edsger requires Python 3.11 or later
