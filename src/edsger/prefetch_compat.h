@@ -1,67 +1,51 @@
 #ifndef PREFETCH_COMPAT_H
 #define PREFETCH_COMPAT_H
 
-// Cross-platform memory prefetching and branch prediction compatibility header
-
-// ============================================================================
-// Branch Prediction Hints
-// ============================================================================
+// Cross-platform memory prefetching.
+//
+// prefetch_t0 to prefetch_nta prefetch the cache line of an address for a
+// read, with a decreasing temporal locality: T0 into all the cache levels,
+// NTA with a minimal cache pollution. prefetch_hint(addr, hint) takes the
+// locality as one of the PREFETCH_* constants.
+//
+// - GCC and Clang, on any architecture: __builtin_prefetch, whose locality
+//   argument (3 to 0) matches the x86 hints T0 to NTA
+// - MSVC on x86 and x64: _mm_prefetch
+// - MSVC on ARM64: __prefetch, which has no locality argument
+// - other compilers: no-op
 
 #if defined(__GNUC__) || defined(__clang__)
-    // GCC and Clang support __builtin_expect
-    #define LIKELY(x)   __builtin_expect(!!(x), 1)
-    #define UNLIKELY(x) __builtin_expect(!!(x), 0)
-#elif defined(_MSC_VER)
-    // MSVC doesn't have __builtin_expect
-    // Use __assume for specific cases, otherwise no-op
-    #define LIKELY(x)   (x)
-    #define UNLIKELY(x) (x)
-#else
-    #define LIKELY(x)   (x)
-    #define UNLIKELY(x) (x)
-#endif
-
-// ============================================================================
-// Memory Prefetching
-// ============================================================================
-
-#if defined(__aarch64__) || defined(_M_ARM64) || defined(__arm64__)
-    // ARM64 platforms - use ARM-specific prefetch
-    // hint=3 is highest temporal locality (like T0)
-    #define prefetch_hint(addr, hint) __builtin_prefetch((const void*)(addr), 0, 3)
-    #define PREFETCH_T0 0
-    #define PREFETCH_T1 0
-    #define PREFETCH_T2 0
+    #define PREFETCH_T0 3
+    #define PREFETCH_T1 2
+    #define PREFETCH_T2 1
     #define PREFETCH_NTA 0
-    // Convenience macros for ARM (all map to same instruction with locality hint)
-    #define prefetch_t0(addr) __builtin_prefetch((const void*)(addr), 0, 3)
-    #define prefetch_t1(addr) __builtin_prefetch((const void*)(addr), 0, 2)
-    #define prefetch_t2(addr) __builtin_prefetch((const void*)(addr), 0, 1)
-    #define prefetch_nta(addr) __builtin_prefetch((const void*)(addr), 0, 0)
-#elif defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
-    // x86/x64 platforms - use SSE intrinsics
+    #define prefetch_hint(addr, hint) \
+        __builtin_prefetch((const void*)(addr), 0, (hint))
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
     #include <xmmintrin.h>
-    #define prefetch_hint(addr, hint) _mm_prefetch((const char*)(addr), hint)
     #define PREFETCH_T0 _MM_HINT_T0
     #define PREFETCH_T1 _MM_HINT_T1
     #define PREFETCH_T2 _MM_HINT_T2
     #define PREFETCH_NTA _MM_HINT_NTA
-    // Convenience macros for x86/x64
-    #define prefetch_t0(addr) _mm_prefetch((const char*)(addr), _MM_HINT_T0)
-    #define prefetch_t1(addr) _mm_prefetch((const char*)(addr), _MM_HINT_T1)
-    #define prefetch_t2(addr) _mm_prefetch((const char*)(addr), _MM_HINT_T2)
-    #define prefetch_nta(addr) _mm_prefetch((const char*)(addr), _MM_HINT_NTA)
-#else
-    // Other platforms - no-op (compile time optimization will remove calls)
-    #define prefetch_hint(addr, hint) ((void)0)
+    #define prefetch_hint(addr, hint) _mm_prefetch((const char*)(addr), (hint))
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+    #include <intrin.h>
     #define PREFETCH_T0 0
     #define PREFETCH_T1 0
     #define PREFETCH_T2 0
     #define PREFETCH_NTA 0
-    #define prefetch_t0(addr) ((void)0)
-    #define prefetch_t1(addr) ((void)0)
-    #define prefetch_t2(addr) ((void)0)
-    #define prefetch_nta(addr) ((void)0)
+    #define prefetch_hint(addr, hint) __prefetch((const void*)(addr))
+#else
+    #define PREFETCH_T0 0
+    #define PREFETCH_T1 0
+    #define PREFETCH_T2 0
+    #define PREFETCH_NTA 0
+    #define prefetch_hint(addr, hint) ((void)(addr))
 #endif
+
+#define prefetch_t0(addr) prefetch_hint((addr), PREFETCH_T0)
+#define prefetch_t1(addr) prefetch_hint((addr), PREFETCH_T1)
+#define prefetch_t2(addr) prefetch_hint((addr), PREFETCH_T2)
+#define prefetch_nta(addr) prefetch_hint((addr), PREFETCH_NTA)
 
 #endif // PREFETCH_COMPAT_H

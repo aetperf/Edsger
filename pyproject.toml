@@ -1,67 +1,101 @@
 [build-system]
-requires = ["setuptools>=61.0", "setuptools_scm[toml]>=6.3.1", "wheel", "Cython>=3", "numpy>=1.26"]
+# NumPy 2 at build time: the binaries are then compatible with NumPy 1.26 and 2.x
+requires = ["setuptools>=77", "setuptools_scm>=8", "Cython>=3.1", "numpy>=2.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "edsger"
 dynamic = ["version"]
-description = "Graph algorithms in Cython."
+description = "Graph algorithms in Cython: shortest paths, traversal, components, spanning trees, centrality and transit assignment."
 readme = "README.md"
-requires-python = ">=3.10"
-license = {text = "MIT License"}
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "AUTHORS.md"]
 authors = [
     { name = "François Pacull", email = "francois.pacull@architecture-performance.fr" },
 ]
 maintainers = [
     { name = "François Pacull", email = "francois.pacull@architecture-performance.fr" },
 ]
-keywords = ["python", "graph", "shortest path", "Dijkstra"]
+keywords = [
+    "graph",
+    "network analysis",
+    "shortest path",
+    "Dijkstra",
+    "Bellman-Ford",
+    "A*",
+    "BFS",
+    "DFS",
+    "connected components",
+    "minimum spanning tree",
+    "PageRank",
+    "transit assignment",
+    "hyperpath",
+    "Cython",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Cython",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
-    "Topic :: Scientific/Engineering"
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Typing :: Typed",
 ]
 dependencies = [
   "numpy>=1.26",
-  "pandas",
+  "pandas>=2.0",
 ]
 
 [project.optional-dependencies]
 # Polars dataframes, as input or output (output="polars").
-polars = [
-    "polars"
-]
-# Dev dependencies.
-dev = [
-    "ruff",
-    "ty"
-]
-# Test dependencies. 
-# pip install .'[test]' on Linux
-test = [
-    "pytest",
-    "scipy",
-    "polars",
-    "pyarrow"
-]
-# Doc dependencies.
-doc = [
-    "sphinx",
-    "furo",
-    "myst-parser",
-    "sphinx-copybutton"
-]
+polars = ["polars"]
+# pandas dataframes with Arrow data types.
+arrow = ["pyarrow"]
 
 [project.urls]
-Repository = "https://github.com/aetperf/Edsger"
+Homepage = "https://github.com/aetperf/Edsger"
 Documentation = "https://edsger.readthedocs.io"
+Repository = "https://github.com/aetperf/Edsger"
+Issues = "https://github.com/aetperf/Edsger/issues"
+Changelog = "https://edsger.readthedocs.io/en/latest/changelog.html"
+
+# Development dependencies (PEP 735): `pip install --group dev`, or
+# `uv sync --group dev` (pip 25.1 or later for --group).
+[dependency-groups]
+test = ["pytest", "pytest-cov", "scipy", "polars", "pyarrow"]
+lint = ["ruff", "ty", "cython-lint", "pandas-stubs"]
+doc = ["sphinx", "furo", "myst-parser", "sphinx-copybutton"]
+dev = [
+    {include-group = "test"},
+    {include-group = "lint"},
+    {include-group = "doc"},
+    "loguru",
+    "pre-commit",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+zip-safe = false
+# Only the files listed in package-data go into the wheel: not the Cython
+# sources nor the generated C files (about 20 MB), which are in the sdist.
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["edsger"]
 
 [tool.setuptools.package-data]
 # PEP 561: the package is typed, the Cython modules through their stubs
@@ -78,16 +112,40 @@ testpaths = [
 ]
 markers = [
     "performance: marks tests as performance benchmarks (deselect with '-m \"not performance\"')",
+    "thread_unsafe: not run in parallel threads by pytest-run-parallel (free-threaded CI job)",
+]
+
+[tool.coverage.run]
+# the Cython code is measured too when the extensions are built in place with
+# CYTHON_TRACE=1 (CI coverage job)
+plugins = ["Cython.Coverage"]
+source = ["src/edsger"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
 ]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 88
 extend-exclude = ["old", "notebooks", "edsger-env", "build", ".claude"]
 
 [tool.ruff.lint]
-# pyflakes, the error subset of pycodestyle, bugbear, pyupgrade, isort
-select = ["E4", "E7", "E9", "F", "B", "UP", "I"]
+# pyflakes, the error subset of pycodestyle, bugbear, pyupgrade, isort, and
+# the McCabe complexity
+select = ["E4", "E7", "E9", "F", "B", "UP", "I", "C90"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+# benchmark scripts, not part of the package
+"scripts/*" = ["C901"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["edsger"]
@@ -96,24 +154,25 @@ known-first-party = ["edsger"]
 include = ["src"]
 
 [tool.ty.environment]
-python-version = "3.10"
+python-version = "3.11"
 
 [tool.cibuildwheel]
-# Skip 32-bit i686 architectures (outdated, rarely needed)
-skip = "*_i686"
+# CPython 3.11 to 3.15, and the free-threaded builds of 3.14 and 3.15
+build = ["cp311-*", "cp312-*", "cp313-*", "cp314-*", "cp314t-*", "cp315-*", "cp315t-*"]
+# 32-bit x86: NumPy and pandas publish no wheels for it, so these wheels could
+# not even be tested (pip would build NumPy from source in the test environment)
+skip = ["*_i686", "*-win32"]
 # Smoke test of each wheel, in a fresh environment: every compiled module is
 # imported, and a few algorithms are run. It catches the wheels that cannot be
 # imported (missing symbols, illegal instructions). The full test suite is not
 # run: one test depends on the FMA instructions of native builds.
 test-command = "python {project}/scripts/wheel_smoke_test.py"
-# NumPy and pandas have no 32-bit Windows wheels: pip would build them from
-# source in the test environment, and fails
-test-skip = "*-win32"
 
 [tool.cibuildwheel.linux]
 # The Linux wheels are built with Clang: its code for the Dijkstra kernel is
 # about 8% faster than the one of GCC (USA road network, baseline x86-64).
-# lld is the linker used for -flto.
+# lld is the linker used for -flto. setup.py strips the debug information of
+# the distributed binaries (the manylinux Python is configured with -g).
 before-all = "dnf install -y clang lld"
 environment = { CC = "clang", LDFLAGS = "-fuse-ld=lld" }
 

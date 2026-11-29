@@ -33,7 +33,7 @@ class GraphImporter(ABC):
         self.edges_df = edges_df
 
     @staticmethod
-    def from_dataframe(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def from_dataframe(
         edges,
         tail: str = "tail",
         head: str = "head",
@@ -66,7 +66,7 @@ class GraphImporter(ABC):
         """
         # Note: tail, head, weight, trav_time, freq are part of API but not used here
         # They're used by calling code after factory creates the importer
-        # pylint: disable=unused-argument
+
         try:
             # Check for Polars DataFrame
             if hasattr(edges, "__class__") and edges.__class__.__module__.startswith(
@@ -218,11 +218,12 @@ class PolarsImporter(GraphImporter):
     Converts Polars DataFrames to NumPy-backed pandas DataFrames.
     """
 
-    def to_numpy_edges(self, columns: list[str]) -> pd.DataFrame:  # pylint: disable=too-many-branches
+    def to_numpy_edges(self, columns: list[str]) -> pd.DataFrame:
         """
         Convert Polars DataFrame to NumPy-backed pandas DataFrame.
 
-        Uses Polars' to_pandas() method or to_numpy() depending on what's available.
+        The vertex columns of non-negative integers that fit in uint32 are
+        converted to uint32, the other columns to float64.
         """
         import importlib.util
 
@@ -232,82 +233,35 @@ class PolarsImporter(GraphImporter):
                 "Install it with: pip install polars"
             )
 
-        # Select only needed columns
-        selected_df = self.edges_df.select(columns)
-
-        # Method 1: Direct to_pandas() conversion (simplest)
-        if hasattr(selected_df, "to_pandas"):
-            result_df = selected_df.to_pandas()
-
-            # Handle empty DataFrames
-            if len(result_df) == 0:
-                return result_df
-
-            # Ensure proper dtypes
-            for i, col in enumerate(columns):
-                if i < 2:  # Vertex indices
-                    # Check if column contains numeric data
-                    if np.issubdtype(result_df[col].dtype, np.integer):
-                        # Try to use uint32 for efficiency. Negative labels
-                        # (valid with permute=True) keep their signed type.
-                        max_val = result_df[col].max()
-                        if (
-                            not pd.isna(max_val)
-                            and max_val < np.iinfo(np.uint32).max
-                            and result_df[col].min() >= 0
-                        ):
-                            result_df[col] = result_df[col].astype(np.uint32)
-                    # If not numeric (e.g., strings), leave as is
-                else:
-                    # Weights/times/frequencies
-                    result_df[col] = result_df[col].astype(np.float64)
-
+        result_df = self.edges_df.select(columns).to_pandas()
+        if len(result_df) == 0:
             return result_df
+        for col in columns[:2]:  # vertex indices
+            result_df[col] = self._compact_vertex_column(result_df[col])
+        for col in columns[2:]:  # weights, times, frequencies
+            result_df[col] = result_df[col].astype(np.float64)
+        return result_df
 
-        # Method 2: Column-by-column conversion
-        result_data = {}
+    @staticmethod
+    def _compact_vertex_column(column: pd.Series) -> pd.Series:
+        """The column as uint32 if it holds integers in [0, 2**32 - 1).
 
-        # Handle empty DataFrames
-        if len(selected_df) == 0:
-            return selected_df.to_pandas()
-
-        for i, col in enumerate(columns):
-            series = selected_df[col]
-
-            # Determine target dtype
-            if i < 2:  # Vertex indices
-                # Check if the series contains numeric data
-                if hasattr(series, "dtype") and series.dtype.is_integer():
-                    max_val = series.max()
-                    min_val = series.min()
-                    if min_val is not None and min_val < 0:
-                        target_dtype = np.int64
-                    elif max_val is not None and max_val < np.iinfo(np.uint32).max:
-                        target_dtype = np.uint32
-                    else:
-                        target_dtype = np.uint64
-                else:
-                    # Non-numeric columns, convert to pandas as is
-                    result_data[col] = series.to_pandas()
-                    continue
-            else:
-                target_dtype = np.float64
-
-            # Convert to NumPy
-            if hasattr(series, "to_numpy"):
-                np_array = series.to_numpy().astype(target_dtype)
-            else:
-                # Fallback for older Polars versions
-                np_array = series.to_list()
-                np_array = np.array(np_array, dtype=target_dtype)
-
-            # Ensure contiguous
-            result_data[col] = self._ensure_contiguous(np_array)
-
-        return pd.DataFrame(result_data)
+        Negative labels (valid with permute=True), large labels and non
+        numeric labels (e.g. strings) are returned unchanged.
+        """
+        if not pd.api.types.is_integer_dtype(column.dtype):
+            return column
+        max_val = column.max()
+        if (
+            not pd.isna(max_val)
+            and max_val < np.iinfo(np.uint32).max
+            and column.min() >= 0
+        ):
+            return column.astype(np.uint32)
+        return column
 
 
-def standardize_graph_dataframe(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+def standardize_graph_dataframe(
     edges,
     tail: str = "tail",
     head: str = "head",

@@ -411,11 +411,12 @@ class TestPerformanceAndMemory:
         """Test that Arrow to NumPy conversion preserves data correctly."""
         # Create larger dataset for more realistic test
         n = 1000
+        rng = np.random.default_rng(0)
         df = pd.DataFrame(
             {
-                "tail": np.random.randint(0, 100, n),
-                "head": np.random.randint(0, 100, n),
-                "weight": np.random.random(n),
+                "tail": rng.integers(0, 100, n),
+                "head": rng.integers(0, 100, n),
+                "weight": rng.random(n),
             }
         )
 

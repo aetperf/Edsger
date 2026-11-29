@@ -42,14 +42,14 @@ cpdef functions:
     half paths meet.
 """
 
+cimport cython
 cimport numpy as cnp
 import numpy as np
 
 from edsger.commons import DTYPE_PY
 from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
 from edsger.pq_4ary_inline cimport (
-    HeapNode, HEAP_OFFSET, HEAP_SENTINELS, heap_alloc, heap_grow, heap_free,
-    sift_down, sift_up, prefetch_t0)
+    MinHeap, heap_init, heap_release, heap_pop, heap_push, prefetch_t0)
 
 
 cdef struct Search:
@@ -64,35 +64,24 @@ cdef struct Search:
     size_t touched_count
     # predecessor (forward) or successor (backward) of each vertex, or NULL
     cnp.uint32_t* path
-    # heap
-    HeapNode* heap_base
-    HeapNode* heap
-    size_t size
-    size_t capacity
+    # heap of the search
+    MinHeap heap
 
 
 cdef inline int _search_init(
         Search* s, size_t origin, size_t heap_length) noexcept nogil:
     """Allocate the heap and insert the origin vertex. Returns -1 if the
     allocation failed."""
-    cdef size_t i
-    s.capacity = heap_length if heap_length > 0 else 1
-    s.size = 0
     s.touched_count = 0
-    s.heap_base = heap_alloc(s.capacity)
-    if s.heap_base == NULL:
+    if heap_init(&s.heap, heap_length) != 0:
         return -1
-    s.heap = s.heap_base + HEAP_OFFSET
     s.dist[origin] = 0.0
     s.touched[0] = <cnp.uint32_t>origin
     s.touched_count = 1
     if s.path != NULL:
         s.path[origin] = <cnp.uint32_t>origin
-    s.heap[0].key = 0.0
-    s.heap[0].vert = <cnp.uint32_t>origin
-    s.size = 1
-    for i in range(HEAP_SENTINELS):
-        s.heap[s.size + i].key = DTYPE_INF
+    # the heap has room for at least one node: the insertion cannot fail
+    heap_push(&s.heap, NULL, 0.0, <cnp.uint32_t>origin)
     return 0
 
 
@@ -103,27 +92,15 @@ cdef inline void _search_free(Search* s) noexcept nogil:
     for i in range(s.touched_count):
         s.dist[s.touched[i]] = DTYPE_INF
     s.touched_count = 0
-    if s.heap_base != NULL:
-        heap_free(s.heap_base, s.capacity)
-        s.heap_base = NULL
-
-
-cdef inline void _pop(Search* s) noexcept nogil:
-    """Remove the root of the heap."""
-    cdef HeapNode last
-    s.size -= 1
-    last = s.heap[s.size]
-    s.heap[s.size].key = DTYPE_INF
-    if s.size > 0:
-        sift_down(s.heap, NULL, s.size, last.key, last.vert)
+    heap_release(&s.heap)
 
 
 cdef inline void _skip_stale(Search* s) noexcept nogil:
     """Remove the stale entries from the top of the heap: their key is larger
     than the path length of their vertex, which has been improved since they
     were inserted."""
-    while s.size > 0 and s.heap[0].key > s.dist[s.heap[0].vert]:
-        _pop(s)
+    while s.heap.size > 0 and s.heap.nodes[0].key > s.dist[s.heap.nodes[0].vert]:
+        heap_pop(&s.heap, NULL)
 
 
 cdef inline int _scan(
@@ -141,16 +118,15 @@ cdef inline int _scan(
       edge weight was found
     """
     cdef:
-        size_t tail_vert_idx = s.heap[0].vert
-        DTYPE_t tail_vert_val = s.heap[0].key
-        size_t idx, edge_end, head_vert_idx, next_vert_idx, next_idx, i
+        size_t tail_vert_idx = s.heap.nodes[0].vert
+        DTYPE_t tail_vert_val = s.heap.nodes[0].key
+        size_t idx, edge_end, head_vert_idx, next_vert_idx, next_idx
         DTYPE_t head_vert_val, candidate
-        HeapNode* heap_base_new
 
-    _pop(s)
-    if s.size > 0:
+    heap_pop(&s.heap, NULL)
+    if s.heap.size > 0:
         # adjacency of the next vertex to be scanned, most likely
-        next_vert_idx = s.heap[0].vert
+        next_vert_idx = s.heap.nodes[0].vert
         next_idx = s.indptr[next_vert_idx]
         if next_idx < s.indptr[next_vert_idx + 1]:
             prefetch_t0(<void*>&s.data[next_idx])
@@ -175,17 +151,10 @@ cdef inline int _scan(
                 s.path[head_vert_idx] = <cnp.uint32_t>tail_vert_idx
 
             # insert a new entry
-            if s.size == s.capacity:
-                heap_base_new = heap_grow(s.heap_base, s.capacity, 2 * s.capacity)
-                if heap_base_new == NULL:
-                    return -1
-                s.heap_base = heap_base_new
-                s.heap = heap_base_new + HEAP_OFFSET
-                s.capacity = 2 * s.capacity
-            i = s.size
-            s.size += 1
-            s.heap[s.size + HEAP_SENTINELS - 1].key = DTYPE_INF
-            sift_up(s.heap, NULL, i, head_vert_val, <cnp.uint32_t>head_vert_idx)
+            if heap_push(
+                    &s.heap, NULL, head_vert_val,
+                    <cnp.uint32_t>head_vert_idx) != 0:
+                return -1
 
             # path through the head vertex, reached by the other search
             if dist_other[head_vert_idx] != DTYPE_INF:
@@ -230,8 +199,8 @@ cdef int _bidirectional(
         int status = 0
 
     length[0] = DTYPE_INF
-    fwd.heap_base = NULL
-    bwd.heap_base = NULL
+    fwd.heap.base = NULL
+    bwd.heap.base = NULL
     fwd.touched_count = 0
     bwd.touched_count = 0
 
@@ -254,11 +223,11 @@ cdef int _bidirectional(
         _skip_stale(fwd)
         _skip_stale(bwd)
         # an empty heap has an infinite smallest key: stop
-        if fwd.size == 0 or bwd.size == 0:
+        if fwd.heap.size == 0 or bwd.heap.size == 0:
             break
-        if fwd.heap[0].key + bwd.heap[0].key >= mu:
+        if fwd.heap.nodes[0].key + bwd.heap.nodes[0].key >= mu:
             break
-        if fwd.heap[0].key <= bwd.heap[0].key:
+        if fwd.heap.nodes[0].key <= bwd.heap.nodes[0].key:
             status = _scan(fwd, bwd.dist, &mu, meet)
         else:
             status = _scan(bwd, fwd.dist, &mu, meet)
@@ -280,8 +249,9 @@ cdef class Workspace:
     successive runs on the same graph.
 
     The path lengths are infinite between two runs: a run only resets the
-    vertices it has reached. A workspace must not be used by two runs at the
-    same time.
+    vertices it has reached. A workspace cannot be used by two runs at the
+    same time: a run started while another one uses the workspace raises a
+    RuntimeError.
 
     Parameters
     ----------
@@ -290,6 +260,8 @@ cdef class Workspace:
     """
     cdef:
         readonly int vertex_count
+        # whether a run is using the workspace
+        readonly bint busy
         DTYPE_t[::1] dist_fwd
         DTYPE_t[::1] dist_bwd
         cnp.uint32_t[::1] touched_fwd
@@ -301,6 +273,7 @@ cdef class Workspace:
         if vertex_count < 1:
             raise ValueError(f"the vertex count should be positive, got {vertex_count}")
         self.vertex_count = vertex_count
+        self.busy = False
         self.dist_fwd = np.full(vertex_count, DTYPE_INF, dtype=DTYPE_PY)
         self.dist_bwd = np.full(vertex_count, DTYPE_INF, dtype=DTYPE_PY)
         self.touched_fwd = np.empty(vertex_count, dtype=np.uint32)
@@ -371,12 +344,6 @@ cpdef tuple compute_bidirectional(
         the vertex of the shortest path where the two searches meet, -1 if the
         target cannot be reached
     """
-    cdef:
-        Search fwd, bwd
-        DTYPE_t length = DTYPE_INF
-        size_t meet = <size_t>vertex_count
-        int status
-
     # bounds checking is disabled in this module
     check_graph_arguments(
         csr_indptr, csr_indices, csr_data.shape[0], source_vert_idx, vertex_count)
@@ -391,6 +358,53 @@ cpdef tuple compute_bidirectional(
             f"the workspace is for {workspace.vertex_count} vertices, the graph has "
             f"{vertex_count}"
         )
+
+    _acquire(workspace)
+    try:
+        return _run_acquired(
+            csr_indptr, csr_indices, csr_data, csc_indptr, csc_indices,
+            csc_data, source_vert_idx, target_vert_idx, vertex_count,
+            path_tracking, workspace, heap_length)
+    finally:
+        workspace.busy = False
+
+
+cdef int _acquire(Workspace workspace) except -1:
+    """Mark the workspace as used by a run, or raise a RuntimeError if another
+    run is using it. The test and the update are atomic, also without the GIL
+    (free-threaded Python)."""
+    with cython.critical_section(workspace):
+        if workspace.busy:
+            raise RuntimeError(
+                "the workspace is used by another run: each thread needs its "
+                "own workspace"
+            )
+        workspace.busy = True
+    return 0
+
+
+cdef tuple _run_acquired(
+        cnp.uint32_t[::1] csr_indptr,
+        cnp.uint32_t[::1] csr_indices,
+        DTYPE_t[::1] csr_data,
+        cnp.uint32_t[::1] csc_indptr,
+        cnp.uint32_t[::1] csc_indices,
+        DTYPE_t[::1] csc_data,
+        int source_vert_idx,
+        int target_vert_idx,
+        int vertex_count,
+        bint path_tracking,
+        Workspace workspace,
+        int heap_length):
+    """
+    Run the bidirectional Dijkstra's algorithm, the arguments being checked
+    and the workspace acquired by the caller.
+    """
+    cdef:
+        Search fwd, bwd
+        DTYPE_t length = DTYPE_INF
+        size_t meet = <size_t>vertex_count
+        int status
 
     fwd.indptr = &csr_indptr[0]
     fwd.indices = &csr_indices[0]

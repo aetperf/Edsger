@@ -1,11 +1,7 @@
-# Documentation build requirements
+# Documentation build requirements, for Read the Docs (the "doc" dependency
+# group of pyproject.toml holds the same packages)
 sphinx>=7.1
 furo>=2024.1.29
 myst-parser>=2.0.0
 sphinx-copybutton>=0.5.0
 
-# Required to build and import the package during the documentation build
-numpy>=1.26
-pandas>=2.0
-Cython>=3.0
-setuptools>=61.0

@@ -692,17 +692,6 @@ def test_bfs_sentinel_validation():
         BFS(edges, sentinel=-(10**15))
 
 
-def test_cython_module_tests():
-    """The tests written in bfs.pyx."""
-    from edsger import bfs as bfs_module
-
-    bfs_module.test_bfs_csr_01()
-    bfs_module.test_bfs_csc_01()
-    bfs_module.test_bfs_unreachable()
-    bfs_module.test_bfs_reorder_01()
-    bfs_module.test_bfs_reorder_unreachable()
-
-
 def test_bfs_matches_scipy():
     """Reached vertices and BFS levels against scipy, both orientations."""
     from scipy.sparse import coo_matrix

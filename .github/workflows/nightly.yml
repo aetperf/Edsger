@@ -1,0 +1,37 @@
+name: Upstream nightlies
+
+# Builds and tests Edsger against the development versions of Cython, NumPy
+# and pandas, to catch the upstream changes before they are released.
+on:
+  schedule:
+    - cron: "0 4 * * 1"  # Mondays, 04:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    name: Nightlies on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # setuptools-scm needs the tags
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+      - name: Install the nightly wheels
+        run: |
+          python -m pip install --upgrade pip
+          pip install --pre --upgrade --extra-index-url https://pypi.anaconda.org/scientific-python-nightly-wheels/simple numpy pandas scipy
+          pip install --pre --upgrade --extra-index-url https://pypi.anaconda.org/scientific-python-nightly-wheels/simple cython || pip install --upgrade git+https://github.com/cython/cython
+          pip install setuptools setuptools-scm pytest pyarrow
+      - name: Build against the nightlies
+        run: pip install --no-build-isolation --no-deps .
+      - name: Run tests
+        run: pytest tests/

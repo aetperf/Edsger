@@ -4,7 +4,10 @@ import numpy as np
 import numpy.typing as npt
 
 class Workspace:
-    vertex_count: int
+    @property
+    def vertex_count(self) -> int: ...
+    @property
+    def busy(self) -> bool: ...
     def __init__(self, vertex_count: int) -> None: ...
     def get_path_links(
         self,

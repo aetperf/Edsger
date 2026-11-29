@@ -9,7 +9,6 @@ import pytest
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-from edsger import components_core
 from edsger.components import ConnectedComponents
 from edsger.components_core import strong_components_csr, weak_components_csr
 
@@ -45,10 +44,6 @@ def scipy_components(tails, heads, n_vertices, connection):
 
 
 # ---------------------------------------------------------------- Cython module
-
-
-def test_cython_tests():
-    components_core.test_components_01()
 
 
 @pytest.mark.parametrize("kernel", [weak_components_csr, strong_components_csr])

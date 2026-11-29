@@ -25,17 +25,10 @@ cpdef functions:
 cimport numpy as cnp
 
 from edsger.commons cimport check_graph_arguments
+from edsger.union_find cimport uf_find
 import numpy as np
 
 cdef cnp.uint32_t UNSET = 0xFFFFFFFF
-
-
-cdef inline size_t _find(cnp.uint32_t[::1] parent, size_t vert_idx) noexcept nogil:
-    """Root of the tree of a vertex in the union-find forest, with path halving."""
-    while <size_t>parent[vert_idx] != vert_idx:
-        parent[vert_idx] = parent[parent[vert_idx]]
-        vert_idx = <size_t>parent[vert_idx]
-    return vert_idx
 
 
 cpdef tuple weak_components_csr(
@@ -83,10 +76,10 @@ cpdef tuple weak_components_csr(
 
     with nogil:
         for vert_idx in range(n_vertices):
-            root = _find(parent, vert_idx)
+            root = uf_find(&parent[0], vert_idx)
             for edge_idx in range(<size_t>csr_indptr[vert_idx],
                                   <size_t>csr_indptr[vert_idx + 1]):
-                other_root = _find(parent, <size_t>csr_indices[edge_idx])
+                other_root = uf_find(&parent[0], <size_t>csr_indices[edge_idx])
                 if other_root == root:
                     continue
                 # the root of the merged tree is the smaller one
@@ -99,7 +92,7 @@ cpdef tuple weak_components_csr(
         # each root is the smallest vertex of its component, and comes before
         # the other vertices of its component
         for vert_idx in range(n_vertices):
-            root = _find(parent, vert_idx)
+            root = uf_find(&parent[0], vert_idx)
             if root == vert_idx:
                 labels[vert_idx] = <cnp.uint32_t>n_components
                 n_components += 1
@@ -244,28 +237,6 @@ cpdef tuple strong_components_csr(
             rindex[vert_idx] = stack_edge[label_idx]
 
     return np.asarray(rindex), <int>n_components
-
-
-# ============================================================================ #
-# tests                                                                        #
-# ============================================================================ #
-
-
-cpdef test_components_01():
-    """Test both kinds of components on a small graph.
-
-    0 -> 1 -> 2 -> 0, 2 -> 3, 4 -> 3, 5 isolated
-    """
-    csr_indptr = np.array([0, 1, 2, 4, 4, 5, 5], dtype=np.uint32)
-    csr_indices = np.array([1, 2, 0, 3, 3], dtype=np.uint32)
-
-    labels, n_components = weak_components_csr(csr_indptr, csr_indices, 6)
-    assert n_components == 2
-    assert list(labels) == [0, 0, 0, 0, 0, 1]
-
-    labels, n_components = strong_components_csr(csr_indptr, csr_indices, 6)
-    assert n_components == 4
-    assert list(labels) == [0, 0, 0, 1, 2, 3]
 
 
 # author : Francois Pacull

@@ -9,29 +9,7 @@ import pytest
 from scipy.sparse import csr_array
 from scipy.sparse.csgraph import dijkstra as scipy_dijkstra
 
-from edsger.dijkstra import (
-    compute_sssp_01,
-    compute_sssp_02,
-    compute_stsp_01,
-    compute_stsp_02,
-)
 from edsger.path import BFS, BellmanFord, Dijkstra
-
-
-def test_compute_sssp_01():
-    compute_sssp_01()
-
-
-def test_compute_stsp_01():
-    compute_stsp_01()
-
-
-def test_compute_sssp_02():
-    compute_sssp_02()
-
-
-def test_compute_stsp_02():
-    compute_stsp_02()
 
 
 @pytest.mark.parametrize("lazy", [True, False])

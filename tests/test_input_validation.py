@@ -215,6 +215,8 @@ def test_dijkstra_negative_heap_length(module, heap_length):
         module.compute_sssp(indptr, indices, data, 0, VERTEX_COUNT, heap_length)
 
 
+# tracemalloc is global to the process: one thread at a time
+@pytest.mark.thread_unsafe
 @pytest.mark.parametrize("run", ENTRY_POINTS)
 def test_wrong_vertex_count_is_rejected_before_allocating(run):
     """A vertex count of 50 millions would need a 400 MB output array."""

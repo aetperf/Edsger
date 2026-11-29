@@ -42,7 +42,7 @@ def braess():
 class TestBellmanFord:
     """Test Bellman-Ford algorithm implementation."""
 
-    def test_bf_positive_weights(self, braess):  # pylint: disable=redefined-outer-name
+    def test_bf_positive_weights(self, braess):
         """Test that BF gives same results as Dijkstra for positive weights"""
         bf = BellmanFord(braess, orientation="out")
         dij = Dijkstra(braess, orientation="out")
@@ -314,15 +314,16 @@ class TestBellmanFord:
     def test_bf_large_graph_performance(self):
         """Test BF performance on a larger graph"""
         # Create a larger random graph
-        np.random.seed(42)
+        rng = np.random.default_rng(42)
         n_edges = 1000
         n_vertices = 100
 
         edges = pd.DataFrame(
             {
-                "tail": np.random.randint(0, n_vertices, n_edges),
-                "head": np.random.randint(0, n_vertices, n_edges),
-                "weight": np.random.randn(n_edges) * 10,  # Mix of positive and negative
+                "tail": rng.integers(0, n_vertices, n_edges),
+                "head": rng.integers(0, n_vertices, n_edges),
+                "weight": rng.standard_normal(n_edges)
+                * 10,  # Mix of positive and negative
             }
         )
 
@@ -962,14 +963,16 @@ class TestBellmanFordDataFrameBackends:
 
     def test_bellmanford_large_graph_backend_consistency(self):
         """Test consistency with larger graphs across DataFrame backends."""
-        np.random.seed(42)  # For reproducible results
+        rng = np.random.default_rng(42)  # For reproducible results
         n = 50
         m = 200
 
         data = {
-            "tail": np.random.randint(0, n, m).tolist(),
-            "head": np.random.randint(0, n, m).tolist(),
-            "weight": (np.random.randn(m) * 2.0).tolist(),  # Mix of positive/negative
+            "tail": rng.integers(0, n, m).tolist(),
+            "head": rng.integers(0, n, m).tolist(),
+            "weight": (
+                rng.standard_normal(m) * 2.0
+            ).tolist(),  # Mix of positive/negative
         }
 
         # Remove self-loops

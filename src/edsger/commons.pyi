@@ -1,4 +1,9 @@
-"""Type stubs for edsger.commons Cython module."""
+"""Type stubs for edsger.commons Cython module.
+
+The C-level definitions (DTYPE_INF, check_graph_arguments, check_pointers,
+check_indices) are only available to the other Cython modules, through
+commons.pxd.
+"""
 
 import numpy as np
 import numpy.typing as npt

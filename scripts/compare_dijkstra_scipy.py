@@ -16,8 +16,8 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra as scipy_dijkstra
 
+from edsger.networks import generate_random_network
 from edsger.path import Dijkstra
-from edsger.utils import generate_random_network
 
 
 def create_sparse_matrix(edges_df, n_vertices):

@@ -13,8 +13,9 @@ cimport numpy as cnp
 import numpy as np
 
 DTYPE_PY = np.float64
-DTYPE_INF = <DTYPE_t>np.finfo(dtype=DTYPE_PY).max
+# DTYPE_INF, defined in commons.pxd, is np.finfo(np.float64).max
 DTYPE_INF_PY = DTYPE_INF
+assert DTYPE_INF_PY == np.finfo(dtype=DTYPE_PY).max
 
 # Spiess & Florian
 # ----------------
@@ -90,6 +91,62 @@ cdef int check_graph_arguments(
     return 0
 
 
+cdef int check_pointers(
+        cnp.uint32_t[::1] indptr,
+        Py_ssize_t edge_count) except -1:
+    """
+    Check the pointer array of a graph in CSR or CSC format, in linear time:
+    at least 2 elements, starting at 0, non-decreasing, ending at the edge
+    count.
+
+    output
+    ======
+    * int : 0, or -1 with a ValueError set
+    """
+    cdef:
+        Py_ssize_t i, vertex_count = indptr.shape[0] - 1
+        bint unordered = False
+
+    if vertex_count < 1:
+        raise ValueError("the pointer array should have at least 2 elements")
+    if indptr[0] != 0 or indptr[vertex_count] != edge_count:
+        raise ValueError(
+            "the pointers should start at 0 and end at the edge count "
+            f"{edge_count}, got {indptr[0]} and {indptr[vertex_count]}"
+        )
+    with nogil:
+        for i in range(vertex_count):
+            unordered |= indptr[i] > indptr[i + 1]
+    if unordered:
+        raise ValueError("the pointers should be non-decreasing")
+    return 0
+
+
+cdef int check_indices(
+        cnp.uint32_t[::1] indices,
+        Py_ssize_t bound,
+        str name,
+        str bound_name) except -1:
+    """
+    Check that the elements of an index array are smaller than a bound, in
+    linear time.
+
+    output
+    ======
+    * int : 0, or -1 with a ValueError set
+    """
+    cdef:
+        Py_ssize_t i
+        bint out_of_bounds = False
+
+    with nogil:
+        for i in range(indices.shape[0]):
+            out_of_bounds |= indices[i] >= bound
+    if out_of_bounds:
+        raise ValueError(f"the {name} should be smaller than the {bound_name} {bound}")
+    return 0
+
+
 def validate_graph(
         cnp.uint32_t[::1] indptr,
         cnp.uint32_t[::1] indices,
@@ -127,31 +184,9 @@ def validate_graph(
     cdef:
         Py_ssize_t vertex_count = indptr.shape[0] - 1
         Py_ssize_t edge_count = indices.shape[0]
-        Py_ssize_t i
-        bint unordered = False, out_of_bounds = False
 
-    if vertex_count < 1:
-        raise ValueError("the pointer array should have at least 2 elements")
-    if indptr[0] != 0:
-        raise ValueError("the first pointer should be 0")
-    if indptr[vertex_count] != edge_count:
-        raise ValueError(
-            f"the last pointer should be the edge count {edge_count}, got "
-            f"{indptr[vertex_count]}"
-        )
-
-    with nogil:
-        for i in range(vertex_count):
-            unordered |= indptr[i] > indptr[i + 1]
-        for i in range(edge_count):
-            out_of_bounds |= indices[i] >= vertex_count
-
-    if unordered:
-        raise ValueError("the pointers should be non-decreasing")
-    if out_of_bounds:
-        raise ValueError(
-            f"the indices should be smaller than the vertex count {vertex_count}"
-        )
+    check_pointers(indptr, edge_count)
+    check_indices(indices, vertex_count, "indices", "vertex count")
 
     if data is not None:
         weights = np.asarray(data)

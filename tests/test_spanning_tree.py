@@ -285,7 +285,7 @@ def test_kruskal_kernel_invalid():
     order = np.arange(3, dtype=np.int64)
     with pytest.raises(ValueError, match="same length"):
         kruskal(tails, heads[:2], order, 3)
-    with pytest.raises(ValueError, match="vertex_count"):
+    with pytest.raises(ValueError, match="smaller than the vertex count"):
         kruskal(tails, heads, order, 2)
     with pytest.raises(ValueError, match="non-negative"):
         kruskal(tails, heads, order, -1)

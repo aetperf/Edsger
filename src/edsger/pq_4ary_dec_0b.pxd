@@ -25,7 +25,6 @@ cdef DTYPE_t peek(PriorityQueue*) noexcept nogil
 cdef size_t extract_min(PriorityQueue*) noexcept nogil
 cdef bint is_empty(PriorityQueue*) noexcept nogil
 cdef void decrease_key(PriorityQueue*, size_t, DTYPE_t) noexcept nogil
-cdef cnp.ndarray copy_keys_to_numpy(PriorityQueue*, size_t)
 
 
 # author : Francois Pacull

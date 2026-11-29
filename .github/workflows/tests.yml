@@ -1,62 +1,106 @@
-name: Run tests and upload coverage
+name: Tests
 
 on:
   push:
     branches: [main, develop]
   pull_request:
     branches: [main, develop]
-  release:
-    types: [created]
+  # called by the publish workflow, on each release
+  workflow_call:
 
 # a new push cancels the run of the previous one on the same branch
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  test:
-    name: Run tests and collect coverage
-    strategy:
-      matrix:
-        os: [ubuntu-24.04, windows-2022, macos-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
-    runs-on: ${{ matrix.os }}
+  lint:
+    name: Lint and type check
+    runs-on: ubuntu-24.04
     steps:
-    - name: Checkout
-      uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
       with:
-        fetch-depth: 2
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
-      with:
-        python-version: ${{ matrix.python-version }}
+        python-version: "3.11"
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -r requirements-dev.txt
+        pip install --group lint
         pip install .
     - name: Lint and check the format of the Python code with ruff
       run: |
         ruff check .
         ruff format --check --diff .
     - name: Type check with ty
-      shell: bash
-      run: |
-        ty check --python "$(python -c 'import sys; print(sys.prefix)')"
+      run: ty check --python "$(python -c 'import sys; print(sys.prefix)')"
     - name: Lint Cython code
-      shell: bash
+      run: cython-lint --max-line-length=88 src/edsger/*.pyx src/edsger/*.pxd src/edsger/*.pxi
+
+  test:
+    name: Test on ${{ matrix.os }}, Python ${{ matrix.python-version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022, macos-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15", "3.14t"]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v7
+    - uses: actions/setup-python@v7
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Install dependencies
+      if: ${{ !endsWith(matrix.python-version, 't') }}
       run: |
-        cython-lint --max-line-length=88 src/edsger/*.pyx src/edsger/*.pxd src/edsger/*.pxi
+        python -m pip install --upgrade pip
+        pip install --group test
+        pip install .
+    - name: Install dependencies (free-threaded Python)
+      # Polars only publishes abi3 wheels, which free-threaded Python cannot
+      # load: its tests are skipped
+      if: ${{ endsWith(matrix.python-version, 't') }}
+      run: |
+        python -m pip install --upgrade pip
+        pip install pytest scipy pyarrow
+        pip install .
+    - name: Run tests
+      run: pytest tests/
+    - name: Run tests in parallel threads (free-threaded Python)
+      # Every test is run by several threads at the same time, to catch
+      # races in the kernels and in the Python layer
+      if: ${{ endsWith(matrix.python-version, 't') }}
+      run: |
+        pip install pytest-run-parallel
+        pytest tests/ --parallel-threads=4 -p no:cacheprovider
+
+  coverage:
+    # The extensions are built in place with the line tracing of Cython, so
+    # that the coverage includes the Cython code, not only the Python layer
+    name: Coverage of the Python and Cython code
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0  # setuptools-scm needs the tags
+    - uses: actions/setup-python@v7
+      with:
+        python-version: "3.11"
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install --group test setuptools setuptools-scm cython numpy
+    - name: Build the extensions with line tracing
+      env:
+        CYTHON_TRACE: "1"
+      run: python setup.py build_ext --inplace -j 4
     - name: Run tests with coverage
-      if: matrix.os == 'ubuntu-24.04' && matrix.python-version == '3.10'
-      run: |
-        pytest --cov=src/edsger --cov-branch --cov-report=xml tests/
-    - name: Run tests without coverage
-      if: matrix.os != 'ubuntu-24.04' || matrix.python-version != '3.10'
-      run: |
-        pytest tests/
+      env:
+        PYTHONPATH: src
+      run: pytest --cov --cov-branch --cov-report=xml tests/
     - name: Upload results to Codecov
-      if: matrix.os == 'ubuntu-24.04' && matrix.python-version == '3.10'
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@v7
       with:
         token: ${{ secrets.CODECOV_TOKEN }}

@@ -29,8 +29,8 @@ from edsger.commons import DTYPE_PY
 from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
 from libc.stdlib cimport calloc, free
 from edsger.pq_4ary_inline cimport (
-    HeapNode, HEAP_OFFSET, HEAP_SENTINELS, heap_alloc, heap_grow, heap_free,
-    sift_down, sift_up, prefetch_t0, thp_alloc, thp_free)
+    HeapNode, MinHeap, heap_init, heap_release, heap_pop, heap_push, sift_up,
+    prefetch_t0, thp_alloc_array, thp_free)
 
 
 cdef int _dijkstra(
@@ -98,42 +98,35 @@ cdef int _dijkstra(
     """
 
     cdef:
-        size_t size, i, idx, edge_end, tail_vert_idx, head_vert_idx
+        size_t i, idx, edge_end, tail_vert_idx, head_vert_idx
         size_t next_vert_idx, next_idx
         # early termination: number of distinct termination nodes not scanned
         # yet, and a flag for each vertex telling whether it is one of them
         size_t targets_left = 0
         cnp.uint8_t* is_target = NULL
-        size_t capacity = heap_length if heap_length > 0 else 1
-        size_t pos_bytes = vertex_count * sizeof(cnp.uint32_t)
         DTYPE_t tail_vert_val, head_vert_val, head_vert_val_old
-        DTYPE_t inf = DTYPE_INF
         cnp.uint32_t* pos = NULL
-        HeapNode* heap_base
-        HeapNode* heap_base_new
-        HeapNode* heap
-        HeapNode last
+        MinHeap heap
+        HeapNode top
         int status = 0
 
     # heap index of each vertex, for the decrease-key operation: it does not
     # need to be initialized
     if not LAZY:
-        pos = <cnp.uint32_t*> thp_alloc(pos_bytes)
+        pos = <cnp.uint32_t*> thp_alloc_array(vertex_count, sizeof(cnp.uint32_t))
         if pos == NULL:
             return -1
-    heap_base = heap_alloc(capacity)
-    if heap_base == NULL:
+    if heap_init(&heap, heap_length) != 0:
         if not LAZY:
-            thp_free(pos, pos_bytes)
+            thp_free(pos, vertex_count * sizeof(cnp.uint32_t))
         return -1
-    heap = heap_base + HEAP_OFFSET
 
     if termination_count > 0:
         is_target = <cnp.uint8_t*> calloc(vertex_count, sizeof(cnp.uint8_t))
         if is_target == NULL:
             if not LAZY:
-                thp_free(pos, pos_bytes)
-            heap_free(heap_base, capacity)
+                thp_free(pos, vertex_count * sizeof(cnp.uint32_t))
+            heap_release(&heap)
             return -1
         for i in range(termination_count):
             if not is_target[termination_nodes[i]]:
@@ -142,44 +135,35 @@ cdef int _dijkstra(
 
     # all vertices have an INFINITY path length
     for i in range(vertex_count):
-        dist[i] = inf
+        dist[i] = DTYPE_INF
 
-    # the origin vertex is inserted into the heap with a zero key
+    # the origin vertex is inserted into the heap with a zero key (the heap
+    # has room for at least one node: the insertion cannot fail)
     dist[origin] = 0.0
-    heap[0].key = 0.0
-    heap[0].vert = <cnp.uint32_t>origin
-    if not LAZY:
-        pos[origin] = 0
-    size = 1
-    for i in range(HEAP_SENTINELS):
-        heap[size + i].key = inf
+    heap_push(&heap, pos, 0.0, <cnp.uint32_t>origin)
 
     # main loop
-    while size > 0:
+    while heap.size > 0:
 
         # extract the entry with min key
-        tail_vert_idx = heap[0].vert
-        tail_vert_val = heap[0].key
-        size -= 1
-        last = heap[size]
-        heap[size].key = inf
-        if size > 0:
-            sift_down(heap, pos, size, last.key, last.vert)
-
+        top = heap_pop(&heap, pos)
+        tail_vert_idx = top.vert
+        tail_vert_val = top.key
+        if heap.size > 0:
             # The new root is most likely the next vertex to be scanned, and
             # its children the ones after that. Their adjacency data is
             # requested now, so that it is in the cache when it is needed, as
             # well as the path length read by the stale entry test.
-            next_vert_idx = heap[0].vert
+            next_vert_idx = heap.nodes[0].vert
             if LAZY:
                 prefetch_t0(<void*>&dist[next_vert_idx])
             next_idx = indptr[next_vert_idx]
             if next_idx < indptr[next_vert_idx + 1]:
                 prefetch_t0(<void*>&data[next_idx])
                 prefetch_t0(<void*>&dist[indices[next_idx]])
-            if size > 4:
+            if heap.size > 4:
                 for i in range(1, 5):
-                    next_idx = indptr[heap[i].vert]
+                    next_idx = indptr[heap.nodes[i].vert]
                     prefetch_t0(<void*>&indices[next_idx])
                     prefetch_t0(<void*>&data[next_idx])
 
@@ -207,41 +191,37 @@ cdef int _dijkstra(
                 # could be improved, decrease-key would then corrupt the heap.
                 # Leave the main loop.
                 status = -2
-                size = 0
                 break
             head_vert_val_old = dist[head_vert_idx]
 
             if head_vert_val < head_vert_val_old:
                 dist[head_vert_idx] = head_vert_val
-                if LAZY or head_vert_val_old == inf:
+                if LAZY or head_vert_val_old == DTYPE_INF:
                     # insert a new entry: first visit of the vertex, or any
                     # improvement of its path length without decrease-key
                     prefetch_t0(<void*>&indptr[head_vert_idx])
-                    if size == capacity:
-                        heap_base_new = heap_grow(heap_base, capacity, 2 * capacity)
-                        if heap_base_new == NULL:
-                            # leave the main loop
-                            status = -1
-                            size = 0
-                            break
-                        heap_base = heap_base_new
-                        heap = heap_base + HEAP_OFFSET
-                        capacity = 2 * capacity
-                    i = size
-                    size += 1
-                    heap[size + HEAP_SENTINELS - 1].key = inf
+                    if heap_push(
+                            &heap, pos, head_vert_val,
+                            <cnp.uint32_t>head_vert_idx) != 0:
+                        status = -1
+                        break
                 else:
                     # already in the heap: decrease key
-                    i = pos[head_vert_idx]
-                sift_up(heap, pos, i, head_vert_val, <cnp.uint32_t>head_vert_idx)
+                    sift_up(
+                        heap.nodes, pos, pos[head_vert_idx], head_vert_val,
+                        <cnp.uint32_t>head_vert_idx)
                 if path != NULL:
                     path[head_vert_idx] = <cnp.uint32_t>tail_vert_idx
+
+        if status != 0:
+            # leave the main loop
+            break
 
     # cleanup
     free(is_target)
     if not LAZY:
-        thp_free(pos, pos_bytes)
-    heap_free(heap_base, capacity)
+        thp_free(pos, vertex_count * sizeof(cnp.uint32_t))
+    heap_release(&heap)
 
     return status
 
@@ -337,28 +317,28 @@ cpdef cnp.ndarray compute_sssp(
         int vertex_count,
         int heap_length):
     """
-    Compute single-source shortest path (from one vertex to all vertices). Does
-    not return predecessors.
+    Compute the single-source shortest path lengths (from one vertex to all
+    vertices).
 
     Parameters
     ----------
-    csr_indices : cnp.uint32_t[::1]
-        indices in the CSR format
     csr_indptr : cnp.uint32_t[::1]
         pointers in the CSR format
-    csr_data DTYPE_t[::1]
-        data (edge weights) in the CSR format
+    csr_indices : cnp.uint32_t[::1]
+        indices in the CSR format
+    csr_data : DTYPE_t[::1]
+        data (edge weights) in the CSR format, non-negative
     source_vert_idx : int
         source vertex index
     vertex_count : int
         vertex count
     heap_length : int
-        heap length
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each vertex
+        shortest path length of each vertex
     """
 
     return _run(
@@ -375,29 +355,31 @@ cpdef cnp.ndarray compute_sssp_early_termination(
         int vertex_count,
         int heap_length):
     """
-    Compute single-source shortest path with early termination when target
-    nodes are reached.
+    Compute the single-source shortest path lengths (from one vertex to all
+    vertices): the algorithm stops once the path lengths of the termination
+    nodes are final.
+
     Parameters
     ----------
-    csr_indices : cnp.uint32_t[::1]
-        indices in the CSR format
     csr_indptr : cnp.uint32_t[::1]
         pointers in the CSR format
-    csr_data DTYPE_t[::1]
-        data (edge weights) in the CSR format
+    csr_indices : cnp.uint32_t[::1]
+        indices in the CSR format
+    csr_data : DTYPE_t[::1]
+        data (edge weights) in the CSR format, non-negative
     termination_nodes : cnp.uint32_t[::1]
-        target node indices for early termination
+        vertices at which the algorithm stops, once their path lengths are final
     source_vert_idx : int
         source vertex index
     vertex_count : int
         vertex count
     heap_length : int
-        heap length
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each termination node
+        path length of each termination node, in the given order
     """
 
     return _run(
@@ -414,32 +396,30 @@ cpdef cnp.ndarray compute_sssp_w_path(
         int vertex_count,
         int heap_length):
     """
-    Compute single-source shortest path (from one vertex to all vertices).
-    Compute predecessors.
+    Compute the single-source shortest path lengths (from one vertex to all
+    vertices): the predecessors are stored for the path reconstruction.
 
     Parameters
     ----------
-    csr_indices : cnp.uint32_t[::1]
-        indices in the CSR format
     csr_indptr : cnp.uint32_t[::1]
         pointers in the CSR format
+    csr_indices : cnp.uint32_t[::1]
+        indices in the CSR format
     csr_data : DTYPE_t[::1]
-        data (edge weights) in the CSR format
+        data (edge weights) in the CSR format, non-negative
     predecessor : cnp.uint32_t[::1]
-        array of indices, one for each vertex of the graph. Each vertex'
-        entry contains the index of its predecessor in a path from the
-        source, through the graph.
+        predecessor of each vertex (output), for the path reconstruction
     source_vert_idx : int
         source vertex index
     vertex_count : int
         vertex count
     heap_length : int
-        heap length
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each vertex
+        shortest path length of each vertex
     """
 
     return _run(
@@ -457,32 +437,33 @@ cpdef cnp.ndarray compute_sssp_w_path_early_termination(
         int vertex_count,
         int heap_length):
     """
-    Compute single-source shortest path with path tracking and early termination.
+    Compute the single-source shortest path lengths (from one vertex to all
+    vertices): the predecessors are stored for the path reconstruction, and the
+    algorithm stops once the path lengths of the termination nodes are final.
+
     Parameters
     ----------
-    csr_indices : cnp.uint32_t[::1]
-        indices in the CSR format
     csr_indptr : cnp.uint32_t[::1]
         pointers in the CSR format
+    csr_indices : cnp.uint32_t[::1]
+        indices in the CSR format
     csr_data : DTYPE_t[::1]
-        data (edge weights) in the CSR format
+        data (edge weights) in the CSR format, non-negative
     predecessor : cnp.uint32_t[::1]
-        array of indices, one for each vertex of the graph. Each vertex'
-        entry contains the index of its predecessor in a path from the
-        source, through the graph.
+        predecessor of each vertex (output), for the path reconstruction
     termination_nodes : cnp.uint32_t[::1]
-        target node indices for early termination
+        vertices at which the algorithm stops, once their path lengths are final
     source_vert_idx : int
         source vertex index
     vertex_count : int
         vertex count
     heap_length : int
-        heap length
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each termination node
+        path length of each termination node, in the given order
     """
 
     return _run(
@@ -498,28 +479,28 @@ cpdef cnp.ndarray compute_stsp(
         int vertex_count,
         int heap_length):
     """
-    Compute single-target shortest path (from all vertices to one vertex). Does
-    not return successors.
+    Compute the single-target shortest path lengths (from all vertices to one
+    vertex).
 
     Parameters
     ----------
-    csc_indices : cnp.uint32_t[::1]
-        indices in the CSC format
     csc_indptr : cnp.uint32_t[::1]
         pointers in the CSC format
+    csc_indices : cnp.uint32_t[::1]
+        indices in the CSC format
     csc_data : DTYPE_t[::1]
-        data (edge weights) in the CSC format
+        data (edge weights) in the CSC format, non-negative
     target_vert_idx : int
-        source vertex index
+        target vertex index
     vertex_count : int
         vertex count
     heap_length : int
-        heap length
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each vertex
+        shortest path length of each vertex
     """
 
     return _run(
@@ -536,28 +517,30 @@ cpdef cnp.ndarray compute_stsp_w_path(
         int vertex_count,
         int heap_length):
     """
-    Compute single-target shortest path (from all vertices to one vertex).
-    Compute successors.
+    Compute the single-target shortest path lengths (from all vertices to one
+    vertex): the successors are stored for the path reconstruction.
 
     Parameters
     ----------
+    csc_indptr : cnp.uint32_t[::1]
+        pointers in the CSC format
     csc_indices : cnp.uint32_t[::1]
-        Indices in the CSC format.
-    csc_indices : cnp.uint32_t[::1]
-        Pointers in the CSC format.
+        indices in the CSC format
     csc_data : DTYPE_t[::1]
-        Data (edge weights) in the CSC format.
+        data (edge weights) in the CSC format, non-negative
+    successor : cnp.uint32_t[::1]
+        successor of each vertex (output), for the path reconstruction
     target_vert_idx : int
-        Target vertex index.
+        target vertex index
     vertex_count : int
-        Vertex count.
+        vertex count
     heap_length : int
-        heap_length.
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each vertex
+        shortest path length of each vertex
     """
 
     return _run(
@@ -574,29 +557,31 @@ cpdef cnp.ndarray compute_stsp_early_termination(
         int vertex_count,
         int heap_length):
     """
-    Compute single-target shortest path with early termination when target
-    nodes are reached.
+    Compute the single-target shortest path lengths (from all vertices to one
+    vertex): the algorithm stops once the path lengths of the termination nodes
+    are final.
+
     Parameters
     ----------
-    csc_indices : cnp.uint32_t[::1]
-        indices in the CSC format
     csc_indptr : cnp.uint32_t[::1]
         pointers in the CSC format
+    csc_indices : cnp.uint32_t[::1]
+        indices in the CSC format
     csc_data : DTYPE_t[::1]
-        data (edge weights) in the CSC format
+        data (edge weights) in the CSC format, non-negative
     termination_nodes : cnp.uint32_t[::1]
-        target node indices for early termination
+        vertices at which the algorithm stops, once their path lengths are final
     target_vert_idx : int
         target vertex index
     vertex_count : int
         vertex count
     heap_length : int
-        heap length
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each termination node
+        path length of each termination node, in the given order
     """
 
     return _run(
@@ -614,242 +599,38 @@ cpdef cnp.ndarray compute_stsp_w_path_early_termination(
         int vertex_count,
         int heap_length):
     """
-    Compute single-target shortest path with path tracking and early termination.
+    Compute the single-target shortest path lengths (from all vertices to one
+    vertex): the successors are stored for the path reconstruction, and the
+    algorithm stops once the path lengths of the termination nodes are final.
+
     Parameters
     ----------
-    csc_indices : cnp.uint32_t[::1]
-        Indices in the CSC format.
     csc_indptr : cnp.uint32_t[::1]
-        Pointers in the CSC format.
+        pointers in the CSC format
+    csc_indices : cnp.uint32_t[::1]
+        indices in the CSC format
     csc_data : DTYPE_t[::1]
-        Data (edge weights) in the CSC format.
+        data (edge weights) in the CSC format, non-negative
     successor : cnp.uint32_t[::1]
-        Array of successor indices for path reconstruction.
+        successor of each vertex (output), for the path reconstruction
     termination_nodes : cnp.uint32_t[::1]
-        target node indices for early termination
+        vertices at which the algorithm stops, once their path lengths are final
     target_vert_idx : int
-        Target vertex index.
+        target vertex index
     vertex_count : int
-        Vertex count.
+        vertex count
     heap_length : int
-        heap_length.
+        initial capacity of the heap, which grows if needed
 
     Returns
     -------
     path_lengths : cnp.ndarray
-        shortest path length for each termination node
+        path length of each termination node, in the given order
     """
 
     return _run(
         csc_indptr, csc_indices, csc_data, successor, termination_nodes,
         target_vert_idx, vertex_count, heap_length)
-
-
-# ============================================================================ #
-# tests                                                                        #
-# ============================================================================ #
-
-
-cdef generate_single_edge_network_csr():
-    """
-    Generate a single edge network in CSR format.
-
-    This network has 1 edge and 2 vertices.
-    """
-
-    csr_indptr = np.array([0, 1, 1], dtype=np.uint32)
-    csr_indices = np.array([1], dtype=np.uint32)
-    csr_data = np.array([1.], dtype=DTYPE_PY)
-
-    return csr_indptr, csr_indices, csr_data
-
-
-cdef generate_single_edge_network_csc():
-    """
-    Generate a single edge network in CSC format.
-
-    This network has 1 edge and 2 vertices.
-    """
-
-    csc_indptr = np.array([0, 0, 1], dtype=np.uint32)
-    csc_indices = np.array([0], dtype=np.uint32)
-    csc_data = np.array([1.], dtype=DTYPE_PY)
-
-    return csc_indptr, csc_indices, csc_data
-
-
-cdef generate_braess_network_csr():
-    """
-    Generate a Braess-like network in CSR format.
-
-    This network hs 5 edges and 4 vertices.
-    """
-
-    csr_indptr = np.array([0, 2, 4, 5, 5], dtype=np.uint32)
-    csr_indices = np.array([1, 2, 2, 3, 3], dtype=np.uint32)
-    csr_data = np.array([1., 2., 0., 2., 1.], dtype=DTYPE_PY)
-
-    return csr_indptr, csr_indices, csr_data
-
-
-cdef generate_braess_network_csc():
-    """
-    Generate a Braess-like network in CSC format.
-
-    This network hs 5 edges and 4 vertices.
-    """
-
-    csc_indptr = np.array([0, 0, 1, 3, 5], dtype=np.uint32)
-    csc_indices = np.array([0, 0, 1, 1, 2], dtype=np.uint32)
-    csc_data = np.array([1., 2., 0., 2., 1.], dtype=DTYPE_PY)
-
-    return csc_indptr, csc_indices, csc_data
-
-
-cpdef compute_sssp_01():
-    """
-    Compute SSSP with the compute_sssp routine on a single edge
-    network.
-    """
-
-    csr_indptr, csr_indices, csr_data = generate_single_edge_network_csr()
-
-    # from vertex 0
-    path_lengths = compute_sssp(csr_indptr, csr_indices, csr_data, 0, 2, 2)
-    path_lengths_ref = np.array([0., 1.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 1
-    path_lengths = compute_sssp(csr_indptr, csr_indices, csr_data, 1, 2, 2)
-    path_lengths_ref = np.array([DTYPE_INF, 0.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-
-cpdef compute_stsp_01():
-    """
-    Compute TSSP with the compute_stsp routine on a single edge
-    network.
-    """
-
-    csc_indptr, csc_indices, csc_data = generate_single_edge_network_csc()
-
-    # from vertex 0
-    path_lengths = compute_stsp(csc_indptr, csc_indices, csc_data, 0, 2, 2)
-    path_lengths_ref = np.array([0., DTYPE_INF], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 1
-    path_lengths = compute_stsp(csc_indptr, csc_indices, csc_data, 1, 2, 2)
-    path_lengths_ref = np.array([1., 0.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-
-cpdef compute_sssp_02():
-    """
-    Compute SSSP with the compute_sssp routine on Braess-like
-    network.
-    """
-
-    csr_indptr, csr_indices, csr_data = generate_braess_network_csr()
-
-    # from vertex 0
-    path_lengths = compute_sssp(csr_indptr, csr_indices, csr_data, 0, 4, 4)
-    path_lengths_ref = np.array([0., 1., 1., 2.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 1
-    path_lengths = compute_sssp(csr_indptr, csr_indices, csr_data, 1, 4, 4)
-    path_lengths_ref = np.array([DTYPE_INF, 0., 0., 1.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 2
-    path_lengths = compute_sssp(csr_indptr, csr_indices, csr_data, 2, 4, 4)
-    path_lengths_ref = np.array([DTYPE_INF, DTYPE_INF, 0., 1.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 3
-    path_lengths = compute_sssp(csr_indptr, csr_indices, csr_data, 3, 4, 4)
-    path_lengths_ref = np.array([DTYPE_INF, DTYPE_INF, DTYPE_INF, 0.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-
-cpdef compute_stsp_02():
-    """
-    Compute STSP with the compute_stsp routine on Braess-like
-    network.
-    """
-
-    csc_indptr, csc_indices, csc_data = generate_braess_network_csc()
-
-    # from vertex 0
-    path_lengths = compute_stsp(csc_indptr, csc_indices, csc_data, 0, 4, 4)
-    path_lengths_ref = np.array([0., DTYPE_INF, DTYPE_INF, DTYPE_INF], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 1
-    path_lengths = compute_stsp(csc_indptr, csc_indices, csc_data, 1, 4, 4)
-    path_lengths_ref = np.array([1., 0., DTYPE_INF, DTYPE_INF], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 2
-    path_lengths = compute_stsp(csc_indptr, csc_indices, csc_data, 2, 4, 4)
-    path_lengths_ref = np.array([1., 0., 0., DTYPE_INF], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # from vertex 3
-    path_lengths = compute_stsp(csc_indptr, csc_indices, csc_data, 3, 4, 4)
-    path_lengths_ref = np.array([2., 1.0, 1., 0.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-
-cpdef compute_sssp_early_termination_01():
-    """
-    Test SSSP early termination on Braess-like network.
-    """
-
-    csr_indptr, csr_indices, csr_data = generate_braess_network_csr()
-
-    # from vertex 0, stop when vertices 1 and 3 are reached
-    target_nodes = np.array([1, 3], dtype=np.uint32)
-    path_lengths = compute_sssp_early_termination(
-        csr_indptr, csr_indices, csr_data, target_nodes, 0, 4, 4
-    )
-
-    # should return path lengths only for termination nodes [1, 3]
-    path_lengths_ref = np.array([1., 2.], dtype=DTYPE_PY)  # lengths to nodes 1 and 3
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # test with path tracking
-    predecessor = np.arange(0, 4, dtype=np.uint32)
-    path_lengths_w_path = compute_sssp_w_path_early_termination(
-        csr_indptr, csr_indices, csr_data, predecessor, target_nodes, 0, 4, 4
-    )
-    assert np.allclose(path_lengths_ref, path_lengths_w_path)
-
-
-cpdef compute_stsp_early_termination_01():
-    """
-    Test STSP early termination on Braess-like network.
-    """
-
-    csc_indptr, csc_indices, csc_data = generate_braess_network_csc()
-
-    # to vertex 3, stop when vertices 0 and 2 are reached
-    target_nodes = np.array([0, 2], dtype=np.uint32)
-    path_lengths = compute_stsp_early_termination(
-        csc_indptr, csc_indices, csc_data, target_nodes, 3, 4, 4
-    )
-
-    # should return path lengths only for termination nodes [0, 2]
-    path_lengths_ref = np.array([2., 1.], dtype=DTYPE_PY)  # lengths to nodes 0 and 2
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # test with path tracking
-    successor = np.arange(0, 4, dtype=np.uint32)
-    path_lengths_w_path = compute_stsp_w_path_early_termination(
-        csc_indptr, csc_indices, csc_data, successor, target_nodes, 3, 4, 4
-    )
-    assert np.allclose(path_lengths_ref, path_lengths_w_path)
 
 
 # author : Francois Pacull

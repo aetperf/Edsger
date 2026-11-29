@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 import edsger
+import edsger._graph
 from edsger import (
     BFS,
     DFS,
@@ -139,7 +140,7 @@ def test_hyperpath(tmp_path):
 
 def test_other_version_warns(monkeypatch):
     data = pickle.dumps(Dijkstra(random_edges(), permute=True))
-    monkeypatch.setattr(edsger.path, "__version__", "0.0.1")
+    monkeypatch.setattr(edsger._graph, "__version__", "0.0.1")
     with pytest.warns(
         UserWarning, match="pickled with edsger .* loaded with edsger 0.0.1"
     ):

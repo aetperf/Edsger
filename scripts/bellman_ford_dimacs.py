@@ -200,7 +200,7 @@ vertex_count = edges[["tail", "head"]].max().max() + 1
 logger.info(f"{edge_count} edges and {vertex_count} vertices")
 
 # Initialize dist_matrix to None to avoid possibly-used-before-assignment
-dist_matrix = None  # pylint: disable=invalid-name
+dist_matrix = None
 
 if lib == "E":
     # Edsger
@@ -225,12 +225,12 @@ if lib == "E":
                 return_inf=True,
                 detect_negative_cycles=detect_negative_cycles,
             )
-            negative_cycle_detected = False  # pylint: disable=invalid-name
+            negative_cycle_detected = False
         except ValueError as e:
             if "negative cycle" in str(e).lower():
                 logger.warning(f"Negative cycle detected in trial {i + 1}")
-                negative_cycle_detected = True  # pylint: disable=invalid-name
-                dist_matrix = None  # pylint: disable=invalid-name
+                negative_cycle_detected = True
+                dist_matrix = None
             else:
                 raise
 
@@ -293,13 +293,13 @@ elif lib == "GT":
                 negative_weights=True,  # Enable negative weights for Bellman-Ford
                 directed=True,
             )
-            dist_matrix = dist.a  # pylint: disable=invalid-name
-            negative_cycle_detected = False  # pylint: disable=invalid-name
+            dist_matrix = dist.a
+            negative_cycle_detected = False
         except (RuntimeError, ValueError) as e:
             if "negative" in str(e).lower() and "cycle" in str(e).lower():
                 logger.warning(f"Negative cycle detected in trial {i + 1}")
-                negative_cycle_detected = True  # pylint: disable=invalid-name
-                dist_matrix = None  # pylint: disable=invalid-name
+                negative_cycle_detected = True
+                dist_matrix = None
             else:
                 raise
 
@@ -345,12 +345,12 @@ if check_result and dist_matrix is not None:
             indices=idx_from,
             return_predecessors=False,
         )
-        scipy_negative_cycle = False  # pylint: disable=invalid-name
+        scipy_negative_cycle = False
     except (RuntimeError, ValueError) as e:
         if "negative cycle" in str(e).lower():
             logger.warning("SciPy detected negative cycle")
-            scipy_negative_cycle = True  # pylint: disable=invalid-name
-            dist_matrix_ref = None  # pylint: disable=invalid-name
+            scipy_negative_cycle = True
+            dist_matrix_ref = None
         else:
             raise
 

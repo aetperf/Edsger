@@ -306,6 +306,8 @@ class TestImporterInstantiation:
 class TestStandardizeFunctionIntegration:
     """Test integration with the standardize_graph_dataframe function."""
 
+    # the mock patches a class attribute, seen by all the threads
+    @pytest.mark.thread_unsafe
     def test_standardize_uses_factory(self):
         """Test that standardize function uses the factory method."""
         df = pd.DataFrame(

@@ -23,7 +23,9 @@ cpdef functions:
     Compute single-target shortest path (from all vertices to one vertex).
     Compute successors. Supports negative weights.
 - detect_negative_cycle
-    Detect negative cycles in the graph.
+    Detect a negative cycle reachable from the source (CSR, SSSP distances).
+- detect_negative_cycle_csc
+    Detect a negative cycle reaching the target (CSC, STSP distances).
 """
 
 cimport numpy as cnp
@@ -66,11 +68,12 @@ cdef void _bellman_ford(
     * size_t vertex_count : vertex count
     """
     cdef:
-        size_t vert_idx, adj_vert_idx, idx, idx_end
+        size_t _round, vert_idx, adj_vert_idx, idx, idx_end
         DTYPE_t vert_val, new_dist
         bint changed
 
-    for _ in range(vertex_count - 1):
+    # vertex_count >= 1, checked by the caller
+    for _round in range(vertex_count - 1):
         changed = False
         for vert_idx in range(vertex_count):
             if not active[vert_idx]:
@@ -97,11 +100,10 @@ cdef cnp.ndarray _run(
         DTYPE_t[::1] data,
         cnp.uint32_t[::1] path,
         int origin_vert_idx,
-        int vertex_count,
-        str path_name):
+        int vertex_count):
     """
-    Check the arguments, allocate the output and call _bellman_ford. `path`
-    may be None.
+    Check the arguments, allocate the output and call _bellman_ford. `path`,
+    the predecessors (CSR) or the successors (CSC), may be None.
     """
     cdef:
         DTYPE_t[::1] dist
@@ -114,7 +116,7 @@ cdef cnp.ndarray _run(
     if path is not None:
         if path.shape[0] < vertex_count:
             raise ValueError(
-                f"the {path_name} array has {path.shape[0]} elements for "
+                f"the path array has {path.shape[0]} elements for "
                 f"{vertex_count} vertices"
             )
         path_ptr = &path[0]
@@ -164,7 +166,7 @@ cpdef cnp.ndarray compute_bf_sssp(
         shortest path length for each vertex
     """
     return _run(csr_indptr, csr_indices, csr_data, None, source_vert_idx,
-                vertex_count, "predecessor")
+                vertex_count)
 
 
 cpdef cnp.ndarray compute_bf_sssp_w_path(
@@ -203,7 +205,7 @@ cpdef cnp.ndarray compute_bf_sssp_w_path(
         shortest path length for each vertex
     """
     return _run(csr_indptr, csr_indices, csr_data, predecessor, source_vert_idx,
-                vertex_count, "predecessor")
+                vertex_count)
 
 
 cpdef cnp.ndarray compute_bf_stsp(
@@ -237,7 +239,7 @@ cpdef cnp.ndarray compute_bf_stsp(
         shortest path length for each vertex
     """
     return _run(csc_indptr, csc_indices, csc_data, None, target_vert_idx,
-                vertex_count, "successor")
+                vertex_count)
 
 
 cpdef cnp.ndarray compute_bf_stsp_w_path(
@@ -276,28 +278,84 @@ cpdef cnp.ndarray compute_bf_stsp_w_path(
         shortest path length for each vertex
     """
     return _run(csc_indptr, csc_indices, csc_data, successor, target_vert_idx,
-                vertex_count, "successor")
+                vertex_count)
+
+
+cdef bint _has_relaxable_edge(
+        const cnp.uint32_t* indptr,
+        const cnp.uint32_t* indices,
+        const DTYPE_t* data,
+        const DTYPE_t* dist,
+        size_t vertex_count) noexcept nogil:
+    """
+    Whether an edge can still be relaxed after the Bellman-Ford rounds, which
+    means that there is a negative cycle. The same code serves both
+    orientations: for each reached vertex v and each edge of v in the
+    compressed format, with the other end w and the weight c, the edge can be
+    relaxed if dist[w] > dist[v] + c.
+
+    - CSR and SSSP distances: v is the tail, w the head, dist the distance
+      from the source.
+    - CSC and STSP distances: v is the head, w the tail, dist the distance to
+      the target.
+    """
+    cdef:
+        size_t vert_idx, idx
+        DTYPE_t vert_val
+
+    for vert_idx in range(vertex_count):
+        vert_val = dist[vert_idx]
+        if vert_val == DTYPE_INF:
+            # not reached
+            continue
+        for idx in range(<size_t>indptr[vert_idx], <size_t>indptr[vert_idx + 1]):
+            if dist[<size_t>indices[idx]] > vert_val + data[idx]:
+                return True
+    return False
+
+
+cdef bint _detect(
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        DTYPE_t[::1] data,
+        DTYPE_t[::1] dist,
+        int vertex_count) except -1:
+    """Check the arguments and call _has_relaxable_edge."""
+    cdef bint found
+
+    # bounds checking is disabled in this module
+    check_graph_arguments(indptr, indices, data.shape[0], 0, vertex_count)
+    if dist.shape[0] < vertex_count:
+        raise ValueError(
+            f"the distance array has {dist.shape[0]} elements for "
+            f"{vertex_count} vertices"
+        )
+    with nogil:
+        found = _has_relaxable_edge(
+            &indptr[0], &indices[0], &data[0], &dist[0], <size_t>vertex_count)
+    return found
 
 
 cpdef bint detect_negative_cycle(
         cnp.uint32_t[::1] csr_indptr,
         cnp.uint32_t[::1] csr_indices,
         DTYPE_t[::1] csr_data,
-        DTYPE_t[::1] dist_matrix,
-        int vertex_count):
+        DTYPE_t[::1] dist,
+        int vertex_count) except -1:
     """
-    Detect negative cycles using one more iteration of edge relaxation.
+    Detect a negative cycle reachable from the source, with one more round of
+    edge relaxation after the Bellman-Ford algorithm (SSSP).
 
     Parameters
     ----------
-    csr_indices : cnp.uint32_t[::1]
-        indices in the CSR format
     csr_indptr : cnp.uint32_t[::1]
         pointers in the CSR format
+    csr_indices : cnp.uint32_t[::1]
+        indices in the CSR format
     csr_data : DTYPE_t[::1]
         data (edge weights) in the CSR format
-    dist_matrix : DTYPE_t[::1]
-        current distance matrix from Bellman-Ford algorithm
+    dist : DTYPE_t[::1]
+        path lengths from the source, computed by the Bellman-Ford algorithm
     vertex_count : int
         vertex count
 
@@ -306,203 +364,40 @@ cpdef bint detect_negative_cycle(
     has_negative_cycle : bool
         True if negative cycle detected, False otherwise
     """
-
-    cdef:
-        size_t tail_vert_idx, head_vert_idx, idx
-        DTYPE_t tail_vert_val, new_dist
-        DTYPE_t inf = DTYPE_INF
-        bint has_negative_cycle = False
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(csr_indptr, csr_indices, csr_data.shape[0], 0, vertex_count)
-    if dist_matrix.shape[0] < vertex_count:
-        raise ValueError(
-            f"the distance array has {dist_matrix.shape[0]} elements for "
-            f"{vertex_count} vertices"
-        )
-
-    with nogil:
-        # One more iteration to detect negative cycles
-        for tail_vert_idx in range(<size_t>vertex_count):
-            tail_vert_val = dist_matrix[tail_vert_idx]
-
-            # Skip if vertex is unreachable
-            if tail_vert_val == inf:
-                continue
-
-            # Check edges from this vertex
-            for idx in range(<size_t>csr_indptr[tail_vert_idx],
-                             <size_t>csr_indptr[tail_vert_idx + 1]):
-
-                head_vert_idx = <size_t>csr_indices[idx]
-                new_dist = tail_vert_val + csr_data[idx]
-
-                # If we can still relax, there's a negative cycle
-                if dist_matrix[head_vert_idx] > new_dist:
-                    has_negative_cycle = True
-                    break
-
-            if has_negative_cycle:
-                break
-
-    return has_negative_cycle
+    return _detect(csr_indptr, csr_indices, csr_data, dist, vertex_count)
 
 
 cpdef bint detect_negative_cycle_csc(
         cnp.uint32_t[::1] csc_indptr,
         cnp.uint32_t[::1] csc_indices,
         DTYPE_t[::1] csc_data,
-        DTYPE_t[::1] stsp_dist,
-        int vertex_count):
+        DTYPE_t[::1] dist,
+        int vertex_count) except -1:
     """
-    Detect negative cycles using CSC format and STSP distances.
-
-    For STSP (Single-Target Shortest Path):
-    - stsp_dist[u] = distance FROM vertex u TO target vertex
-    - Edge (u→v) can be relaxed if: stsp_dist[u] > stsp_dist[v] + weight(u→v)
-
-    This function performs one additional iteration to check if any edge
-    can still be relaxed, which indicates the presence of a negative cycle.
+    Detect a negative cycle reaching the target, with one more round of edge
+    relaxation after the Bellman-Ford algorithm (STSP): dist[u] is the path
+    length from u to the target, and the edge (u, v) can be relaxed if
+    dist[u] > dist[v] + weight(u, v).
 
     Parameters
     ----------
     csc_indptr : cnp.uint32_t[::1]
-        Pointers in the CSC format (incoming edges by destination)
+        pointers in the CSC format (incoming edges by head vertex)
     csc_indices : cnp.uint32_t[::1]
-        Indices in the CSC format (source vertices)
+        indices in the CSC format (tail vertices)
     csc_data : DTYPE_t[::1]
-        Data (edge weights) in the CSC format
-    stsp_dist : DTYPE_t[::1]
-        Current distance array from STSP algorithm (distances TO target)
+        data (edge weights) in the CSC format
+    dist : DTYPE_t[::1]
+        path lengths to the target, computed by the Bellman-Ford algorithm
     vertex_count : int
-        Total number of vertices in the graph
+        vertex count
 
     Returns
     -------
     has_negative_cycle : bool
         True if negative cycle detected, False otherwise
     """
-
-    cdef:
-        size_t head_vert_idx, tail_vert_idx, idx
-        DTYPE_t new_dist
-        DTYPE_t inf = DTYPE_INF
-        bint has_negative_cycle = False
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(csc_indptr, csc_indices, csc_data.shape[0], 0, vertex_count)
-    if stsp_dist.shape[0] < vertex_count:
-        raise ValueError(
-            f"the distance array has {stsp_dist.shape[0]} elements for "
-            f"{vertex_count} vertices"
-        )
-
-    with nogil:
-        # Iterate over destination vertices (CSC organization)
-        for head_vert_idx in range(<size_t>vertex_count):
-            # Skip unreachable vertices
-            if stsp_dist[head_vert_idx] == inf:
-                continue
-
-            # Check all incoming edges to this vertex
-            for idx in range(<size_t>csc_indptr[head_vert_idx],
-                             <size_t>csc_indptr[head_vert_idx + 1]):
-
-                tail_vert_idx = <size_t>csc_indices[idx]  # Source of edge
-
-                # STSP relaxation: can we improve distance FROM tail TO target?
-                new_dist = stsp_dist[head_vert_idx] + csc_data[idx]
-
-                # If we can still relax this edge, negative cycle exists
-                if stsp_dist[tail_vert_idx] > new_dist:
-                    has_negative_cycle = True
-                    break
-
-            if has_negative_cycle:
-                break
-
-    return has_negative_cycle
-
-
-# ============================================================================ #
-# tests                                                                        #
-# ============================================================================ #
-
-cdef generate_negative_edge_network_csr():
-    """
-    Generate a network with negative edges (no negative cycle) in CSR format.
-
-    Graph structure:
-    0 -> 1 (weight: 1)
-    0 -> 2 (weight: 4)
-    1 -> 2 (weight: -2)
-    1 -> 3 (weight: 5)
-    2 -> 3 (weight: 1)
-    3 -> 4 (weight: 3)
-
-    This network has 6 edges and 5 vertices.
-    """
-
-    csr_indptr = np.array([0, 2, 4, 5, 6, 6], dtype=np.uint32)
-    csr_indices = np.array([1, 2, 2, 3, 3, 4], dtype=np.uint32)
-    csr_data = np.array([1., 4., -2., 5., 1., 3.], dtype=DTYPE_PY)
-
-    return csr_indptr, csr_indices, csr_data
-
-
-cdef generate_negative_cycle_network_csr():
-    """
-    Generate a network with a negative cycle in CSR format.
-
-    Graph structure:
-    0 -> 1 (weight: 1)
-    1 -> 2 (weight: -2)
-    2 -> 0 (weight: -1)
-    2 -> 3 (weight: 1)
-
-    Cycle 0->1->2->0 has total weight -2 (negative cycle)
-    This network has 4 edges and 4 vertices.
-    """
-
-    csr_indptr = np.array([0, 1, 2, 4, 4], dtype=np.uint32)
-    csr_indices = np.array([1, 2, 0, 3], dtype=np.uint32)
-    csr_data = np.array([1., -2., -1., 1.], dtype=DTYPE_PY)
-
-    return csr_indptr, csr_indices, csr_data
-
-
-cpdef test_bf_negative_edges():
-    """
-    Test Bellman-Ford with negative edges (no negative cycle).
-    """
-
-    csr_indptr, csr_indices, csr_data = generate_negative_edge_network_csr()
-
-    # from vertex 0
-    path_lengths = compute_bf_sssp(csr_indptr, csr_indices, csr_data, 0, 5)
-    path_lengths_ref = np.array([0., 1., -1., 0., 3.], dtype=DTYPE_PY)
-    assert np.allclose(path_lengths_ref, path_lengths)
-
-    # Test negative cycle detection (should return False)
-    has_cycle = detect_negative_cycle(
-        csr_indptr, csr_indices, csr_data, path_lengths, 5)
-    assert not has_cycle
-
-
-cpdef test_bf_negative_cycle():
-    """
-    Test Bellman-Ford negative cycle detection.
-    """
-
-    csr_indptr, csr_indices, csr_data = generate_negative_cycle_network_csr()
-
-    # from vertex 0
-    path_lengths = compute_bf_sssp(csr_indptr, csr_indices, csr_data, 0, 4)
-
-    # Test negative cycle detection (should return True)
-    has_cycle = detect_negative_cycle(
-        csr_indptr, csr_indices, csr_data, path_lengths, 4)
-    assert has_cycle
+    return _detect(csc_indptr, csc_indices, csc_data, dist, vertex_count)
 
 
 # author : Francois Pacull

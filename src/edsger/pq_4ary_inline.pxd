@@ -30,7 +30,12 @@ Layout
   - after `size += 1` : `heap[size + HEAP_SENTINELS - 1].key = sentinel_key`
 
 - An allocation of capacity `capacity` holds `capacity + HEAP_PAD` nodes. The
-  caller grows the heap with `heap_grow` when `size == capacity`.
+  heap grows when `size == capacity`.
+
+The kernels use the heap through a `MinHeap` struct and the `heap_*`
+functions below, which maintain the sentinel invariants and grow the
+allocation. After inlining, the compiler keeps the struct fields in registers,
+as it would with local variables.
 
 Why the child selection is branch-free
 --------------------------------------
@@ -43,6 +48,14 @@ road network this accounts for most of the speed-up over the previous heaps.
 
 cdef inline functions:
 
+- heap_init
+    Allocate an empty MinHeap.
+- heap_release
+    Free a MinHeap.
+- heap_pop
+    Remove and return the root of a MinHeap.
+- heap_push
+    Insert an element into a MinHeap, growing it if needed.
 - heap_alloc
     Allocate a heap.
 - heap_grow
@@ -58,11 +71,12 @@ cdef inline functions:
 cimport numpy as cnp
 from libc.string cimport memcpy
 
-from edsger.commons cimport DTYPE_t
+from edsger.commons cimport DTYPE_INF, DTYPE_t
 
 # large pages / THP memory allocation support
 cdef extern from "memory_alloc.h":
     void* thp_alloc(size_t size) nogil
+    void* thp_alloc_array(size_t count, size_t elsize) nogil
     void thp_free(void* ptr, size_t size) nogil
 
 # memory prefetching support
@@ -80,6 +94,13 @@ cdef enum:
     HEAP_PAD = 8
 
 
+cdef struct MinHeap:
+    HeapNode* base  # start of the allocation
+    HeapNode* nodes  # heap array: base + HEAP_OFFSET
+    size_t size  # number of nodes
+    size_t capacity  # maximum number of nodes before the heap grows
+
+
 cdef inline HeapNode* heap_alloc(size_t capacity) noexcept nogil:
     """
     Allocate a heap.
@@ -93,7 +114,7 @@ cdef inline HeapNode* heap_alloc(size_t capacity) noexcept nogil:
     * HeapNode* : start of the allocation, or NULL. The heap array starts
       HEAP_OFFSET nodes further.
     """
-    return <HeapNode*> thp_alloc((capacity + HEAP_PAD) * sizeof(HeapNode))
+    return <HeapNode*> thp_alloc_array(capacity + HEAP_PAD, sizeof(HeapNode))
 
 
 cdef inline void heap_free(HeapNode* heap_base, size_t capacity) noexcept nogil:
@@ -137,6 +158,116 @@ cdef inline HeapNode* heap_grow(
         heap_free(heap_base, capacity)
 
     return heap_base_new
+
+
+cdef inline int heap_init(MinHeap* h, size_t capacity) noexcept nogil:
+    """
+    Allocate an empty heap, sentinels set.
+
+    input
+    =====
+    * MinHeap* h : heap to initialize
+    * size_t capacity : initial capacity, at least 1 is used
+
+    output
+    ======
+    * int : 0 on success, -1 if the allocation failed (h.base is then NULL)
+    """
+    cdef size_t i
+
+    h.capacity = capacity if capacity > 0 else 1
+    h.size = 0
+    h.base = heap_alloc(h.capacity)
+    if h.base == NULL:
+        h.nodes = NULL
+        return -1
+    h.nodes = h.base + HEAP_OFFSET
+    for i in range(HEAP_SENTINELS):
+        h.nodes[i].key = DTYPE_INF
+    return 0
+
+
+cdef inline void heap_release(MinHeap* h) noexcept nogil:
+    """
+    Free a heap, if it is allocated.
+
+    input
+    =====
+    * MinHeap* h : heap, initialized by heap_init, or with h.base NULL
+    """
+    if h.base != NULL:
+        heap_free(h.base, h.capacity)
+        h.base = NULL
+        h.nodes = NULL
+
+
+cdef inline HeapNode heap_pop(MinHeap* h, cnp.uint32_t* pos) noexcept nogil:
+    """
+    Remove the root of the heap, the element with the smallest key, and
+    return it.
+
+    input
+    =====
+    * MinHeap* h : heap
+    * cnp.uint32_t* pos : heap index of each vertex, or NULL if it is not
+      tracked (no decrease-key)
+
+    output
+    ======
+    * HeapNode : the removed root
+
+    assumption
+    ==========
+    * h.size > 0
+    """
+    cdef HeapNode root = h.nodes[0], last
+
+    h.size -= 1
+    last = h.nodes[h.size]
+    h.nodes[h.size].key = DTYPE_INF
+    if h.size > 0:
+        sift_down(h.nodes, pos, h.size, last.key, last.vert)
+    return root
+
+
+cdef inline int heap_push(
+        MinHeap* h,
+        cnp.uint32_t* pos,
+        DTYPE_t key,
+        cnp.uint32_t vert) noexcept nogil:
+    """
+    Insert the element (key, vert), doubling the capacity of the heap if it
+    is full.
+
+    input
+    =====
+    * MinHeap* h : heap
+    * cnp.uint32_t* pos : heap index of each vertex, or NULL if it is not
+      tracked (no decrease-key)
+    * DTYPE_t key : key of the element
+    * cnp.uint32_t vert : vertex index of the element
+
+    output
+    ======
+    * int : 0 on success, -1 if the heap could not grow, in which case it is
+      left unchanged
+    """
+    cdef:
+        HeapNode* base_new
+        size_t i
+
+    if h.size == h.capacity:
+        base_new = heap_grow(h.base, h.capacity, 2 * h.capacity)
+        if base_new == NULL:
+            return -1
+        h.base = base_new
+        h.nodes = base_new + HEAP_OFFSET
+        h.capacity = 2 * h.capacity
+    i = h.size
+    h.size += 1
+    h.nodes[h.size + HEAP_SENTINELS - 1].key = DTYPE_INF
+    sift_up(h.nodes, pos, i, key, vert)
+    return 0
 
 
 cdef inline void sift_down(

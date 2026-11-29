@@ -12,7 +12,9 @@ The graph is given in CSC format (pull-based iterations: each vertex sums the
 values of its predecessors) and, for HITS, also in CSR format.
 
 The iteration count is returned with the result: it is -1 if the iterations
-did not converge within `max_iter` iterations.
+did not converge within `max_iter` iterations, or stopped early because they
+diverge or produce NaN values. This module is compiled without
+-ffinite-math-only (see setup.py), so that the NaN tests are reliable.
 
 cpdef functions:
 
@@ -28,6 +30,9 @@ cpdef functions:
 cimport numpy as cnp
 
 import numpy as np
+from libc.math cimport isfinite
+
+from edsger.commons cimport check_indices, check_pointers
 
 # above this L1 change between two iterations, the iterations are diverging
 cdef double DIVERGENCE = 1.0e300
@@ -44,35 +49,20 @@ cdef int _check_compressed(
     disabled in this module, and the indices are used as array indices. This
     is cheaper than one iteration.
     """
-    cdef:
-        Py_ssize_t i, edge_count = indices.shape[0]
-        bint unordered = False, out_of_bounds = False
+    cdef Py_ssize_t edge_count = indices.shape[0]
 
     if vertex_count < 1 or indptr.shape[0] != vertex_count + 1:
         raise ValueError(
             f"the pointer array should have vertex_count + 1 = {vertex_count + 1} "
             f"elements, got {indptr.shape[0]}"
         )
-    if indptr[0] != 0 or indptr[vertex_count] != edge_count:
-        raise ValueError(
-            f"the pointers should start at 0 and end at the edge count {edge_count}"
-        )
+    check_pointers(indptr, edge_count)
     if weighted and data.shape[0] != edge_count:
         raise ValueError(
             f"the edge data array has {data.shape[0]} elements, the index array has "
             f"{edge_count} elements"
         )
-    with nogil:
-        for i in range(vertex_count):
-            unordered |= indptr[i] > indptr[i + 1]
-        for i in range(edge_count):
-            out_of_bounds |= indices[i] >= vertex_count
-    if unordered:
-        raise ValueError("the pointers should be non-decreasing")
-    if out_of_bounds:
-        raise ValueError(
-            f"the indices should be smaller than the vertex count {vertex_count}"
-        )
+    check_indices(indices, vertex_count, "indices", "vertex count")
     return 0
 
 
@@ -202,7 +192,10 @@ cpdef tuple pagerank_csc(
             if err < tol:
                 n_iter = it + 1
                 break
-            if err > DIVERGENCE:
+            if not isfinite(err) or err > DIVERGENCE:
+                # diverging, or NaN values: stop instead of running until
+                # max_iter (both comparisons with tol and DIVERGENCE are false
+                # for NaN)
                 break
 
     return np.asarray(x), n_iter
@@ -329,6 +322,8 @@ cpdef tuple hits_csr_csc(
             if err < tol:
                 n_iter = it + 1
                 break
+            if not isfinite(err):
+                break
 
     return np.asarray(h), np.asarray(a), n_iter
 
@@ -416,7 +411,10 @@ cpdef tuple katz_csc(
             if err < tol:
                 n_iter = it + 1
                 break
-            if err > DIVERGENCE:
+            if not isfinite(err) or err > DIVERGENCE:
+                # diverging, or NaN values: stop instead of running until
+                # max_iter (both comparisons with tol and DIVERGENCE are false
+                # for NaN)
                 break
 
     return np.asarray(x), n_iter

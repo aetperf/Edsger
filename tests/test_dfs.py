@@ -9,7 +9,6 @@ import pytest
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import depth_first_order
 
-from edsger import dfs as dfs_module
 from edsger.dfs import dfs_csc, dfs_csr
 from edsger.path import DFS
 
@@ -42,11 +41,6 @@ def scipy_dfs(tails, heads, n_vertices, start, orientation="out"):
 
 
 # ---------------------------------------------------------------- Cython module
-
-
-def test_cython_tests():
-    dfs_module.test_dfs_csr_01()
-    dfs_module.test_dfs_csc_01()
 
 
 def test_kernel_invalid_arguments():

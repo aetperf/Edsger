@@ -1,7 +1,7 @@
 """Tests of the package interface: top-level imports, representations, typing."""
 
+import importlib.machinery
 import pathlib
-import re
 
 import pandas as pd
 import pytest
@@ -20,11 +20,13 @@ def test_top_level_imports():
 def test_typed_package():
     package_dir = pathlib.Path(edsger.__file__).parent
     assert (package_dir / "py.typed").exists()
-    # every extension module built by setup.py has a stub
-    setup_py = pathlib.Path(__file__).parents[1] / "setup.py"
-    if not setup_py.exists():
-        pytest.skip("setup.py not available")
-    modules = re.findall(r'"edsger\.(\w+)"', setup_py.read_text())
+    # every compiled extension module has a stub
+    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    modules = [
+        path.name.removesuffix(suffix)
+        for path in package_dir.iterdir()
+        if path.name.endswith(suffix)
+    ]
     assert "dijkstra" in modules
     for module in modules:
         assert (package_dir / f"{module}.pyi").exists(), module

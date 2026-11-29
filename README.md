@@ -1,10 +1,10 @@
 
-![Tests Status](https://github.com/aetperf/edsger/actions/workflows/tests.yml/badge.svg?event=release)
-[![codecov](https://codecov.io/gh/aetperf/edsger/branch/release/graph/badge.svg)](https://codecov.io/gh/aetperf/edsger)
+[![Tests Status](https://github.com/aetperf/edsger/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/aetperf/Edsger/actions/workflows/tests.yml)
+[![codecov](https://codecov.io/gh/aetperf/edsger/branch/main/graph/badge.svg)](https://codecov.io/gh/aetperf/edsger)
 [![Documentation Status](https://readthedocs.org/projects/edsger/badge/?version=latest)](https://edsger.readthedocs.io/en/latest/?badge=latest)
 [![PyPI version](https://img.shields.io/pypi/v/edsger.svg?refresh=1)](https://pypi.org/project/edsger/)
 [![Downloads](https://static.pepy.tech/badge/edsger)](https://pepy.tech/project/edsger)
-[![Python 3.10 | 3.11 | 3.12 | 3.13 | 3.14](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](https://pypi.org/project/edsger/)
+[![Python versions](https://img.shields.io/pypi/pyversions/edsger.svg)](https://pypi.org/project/edsger/)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Cython lint: cython-lint](https://img.shields.io/badge/cython--lint-enabled-brightgreen.svg)](https://github.com/MarcoGorelli/cython-lint)
 [![ty](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ty/main/assets/badge/v0.json)](https://github.com/astral-sh/ty)
@@ -31,7 +31,7 @@ Documentation: [https://edsger.readthedocs.io/en/latest/](https://edsger.readthe
 pip install edsger
 ```
 
-Edsger requires Python 3.10 or later. Wheels are published for Linux (x86_64), Windows and macOS (arm64).
+Edsger requires Python 3.11 or later. Wheels are published for Linux, Windows and macOS, on x86_64 and ARM64, including the free-threaded builds of CPython 3.14 and 3.15.
 
 ## Example
 

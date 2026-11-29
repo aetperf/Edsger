@@ -17,8 +17,8 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import bellman_ford as scipy_bellman_ford
 
+from edsger.networks import generate_random_network
 from edsger.path import BellmanFord
-from edsger.utils import generate_random_network
 
 
 def create_sparse_matrix(edges_df, n_vertices):

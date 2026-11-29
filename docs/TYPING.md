@@ -5,7 +5,7 @@ This project uses [ty](https://github.com/astral-sh/ty) for static type checking
 ## Setup
 
 ```bash
-pip install -r requirements-dev.txt
+pip install --group dev
 ty check
 ```
 

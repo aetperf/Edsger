@@ -34,14 +34,14 @@ import numpy as np
 
 
 cdef size_t _dfs(
-        const cnp.uint32_t[::1] indptr,
-        const cnp.uint32_t[::1] indices,
+        const cnp.uint32_t* indptr,
+        const cnp.uint32_t* indices,
         size_t start,
-        cnp.uint32_t[::1] stack_vert,
-        cnp.uint32_t[::1] stack_edge,
-        cnp.int8_t[::1] visited,
-        cnp.int32_t[::1] links,
-        cnp.uint32_t[::1] order) noexcept nogil:
+        cnp.uint32_t* stack_vert,
+        cnp.uint32_t* stack_edge,
+        cnp.int8_t* visited,
+        cnp.int32_t* links,
+        cnp.uint32_t* order) noexcept nogil:
     """
     Iterative depth-first search from the start vertex, on a graph in CSR or
     CSC format.
@@ -118,8 +118,8 @@ cdef tuple _dfs_tree(
 
     with nogil:
         order_count = _dfs(
-            indptr, indices, <size_t>start_vert_idx,
-            stack_vert, stack_edge, visited, links, order)
+            &indptr[0], &indices[0], <size_t>start_vert_idx, &stack_vert[0],
+            &stack_edge[0], &visited[0], &links[0], &order[0])
 
     return np.asarray(links), np.asarray(order)[:order_count].copy()
 
@@ -199,36 +199,6 @@ cpdef tuple dfs_csc(
     """
     return _dfs_tree(
         csc_indptr, csc_indices, start_vert_idx, vertex_count, sentinel)
-
-
-# ============================================================================ #
-# tests                                                                        #
-# ============================================================================ #
-
-
-cpdef test_dfs_csr_01():
-    """Test DFS CSR on a small graph: 0 -> 1 -> 3, 0 -> 2 -> 3."""
-    cdef int UNREACHABLE = -9999
-    csr_indptr = np.array([0, 2, 3, 4, 4], dtype=np.uint32)
-    csr_indices = np.array([1, 2, 3, 3], dtype=np.uint32)
-
-    predecessors, order = dfs_csr(csr_indptr, csr_indices, 0, 4)
-
-    # 3 is discovered from 1, before 2
-    assert list(predecessors) == [UNREACHABLE, 0, 0, 1]
-    assert list(order) == [0, 1, 3, 2]
-
-
-cpdef test_dfs_csc_01():
-    """Test DFS CSC on the same graph, to vertex 3."""
-    cdef int UNREACHABLE = -9999
-    csc_indptr = np.array([0, 0, 1, 2, 4], dtype=np.uint32)
-    csc_indices = np.array([0, 0, 1, 2], dtype=np.uint32)
-
-    successors, order = dfs_csc(csc_indptr, csc_indices, 3, 4)
-
-    assert list(successors) == [1, 3, 3, UNREACHABLE]
-    assert list(order) == [3, 1, 0, 2]
 
 
 # author : Francois Pacull

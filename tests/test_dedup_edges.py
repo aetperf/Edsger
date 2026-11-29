@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from edsger.path import Dijkstra, _dedup_sorted_edges
+from edsger._graph import _dedup_sorted_edges
+from edsger.path import Dijkstra
 
 
 def groupby_reference(edges, weight):

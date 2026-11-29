@@ -96,10 +96,10 @@ def test_run_01(braess):
 
 
 def test_run_02(random_seed=124, n=1000):
-    np.random.seed(random_seed)
-    tail = np.random.randint(0, int(n / 5), n)
-    head = np.random.randint(0, int(n / 5), n)
-    weight = np.random.rand(n)
+    rng = np.random.default_rng(random_seed)
+    tail = rng.integers(0, int(n / 5), n)
+    head = rng.integers(0, int(n / 5), n)
+    weight = rng.random(n)
     edges = pd.DataFrame(data={"tail": tail, "head": head, "weight": weight})
     edges = edges.drop_duplicates(subset=["tail", "head"])
     edges = edges.loc[edges["tail"] != edges["head"]]
@@ -934,11 +934,11 @@ def test_bellman_ford_check_edges_allows_negative():
 
 def test_bfs_scipy_comparison(random_seed=124, n=1000):
     """Test BFS against scipy.sparse.csgraph.breadth_first_order."""
-    np.random.seed(random_seed)
-    tail = np.random.randint(0, int(n / 5), n)
-    head = np.random.randint(0, int(n / 5), n)
+    rng = np.random.default_rng(random_seed)
+    tail = rng.integers(0, int(n / 5), n)
+    head = rng.integers(0, int(n / 5), n)
     # BFS doesn't use weights, but include for consistency with graph structure
-    weight = np.random.rand(n)
+    weight = rng.random(n)
     edges = pd.DataFrame(data={"tail": tail, "head": head, "weight": weight})
     edges = edges.drop_duplicates(subset=["tail", "head"])
     edges = edges.loc[edges["tail"] != edges["head"]]
@@ -1219,14 +1219,14 @@ class TestDataFrameBackendCompatibility:
 
     def test_large_graph_backend_consistency(self):
         """Test consistency with larger graphs across backends."""
-        np.random.seed(42)  # For reproducible results
+        rng = np.random.default_rng(42)  # For reproducible results
         n = 100
         m = 500
 
         data = {
-            "tail": np.random.randint(0, n, m).tolist(),
-            "head": np.random.randint(0, n, m).tolist(),
-            "weight": np.random.uniform(0.1, 10.0, m).tolist(),
+            "tail": rng.integers(0, n, m).tolist(),
+            "head": rng.integers(0, n, m).tolist(),
+            "weight": rng.uniform(0.1, 10.0, m).tolist(),
         }
 
         dataframes = self.create_test_dataframes(data)
@@ -1294,6 +1294,8 @@ def test_get_path_with_negative_labels(algo):
     np.testing.assert_array_equal(sp.get_path(2), [2, -10, 0])
 
 
+# tracemalloc is global to the process: one thread at a time
+@pytest.mark.thread_unsafe
 @pytest.mark.parametrize("algo", [Dijkstra, BellmanFord, BFS])
 def test_get_path_memory_does_not_depend_on_labels(algo):
     """3 vertices, the largest label being 200 millions."""

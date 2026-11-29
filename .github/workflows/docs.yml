@@ -4,36 +4,35 @@ name: Documentation
 
 on:
   release:
-    types: [created]
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-docs:
     runs-on: ubuntu-latest
-    
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
-        fetch-depth: 0  # Fetch all history for all tags and branches
-        ref: ${{ github.event.release.tag_name }}
-    
-    - name: Set up Python
-      uses: actions/setup-python@v5
+        fetch-depth: 0  # setuptools-scm needs the tags
+
+    - uses: actions/setup-python@v7
       with:
-        python-version: '3.11'
-    
+        python-version: "3.13"
+
     - name: Install documentation dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install -r docs/requirements.txt
+        pip install --group doc
         pip install .
-    
+
     - name: Build documentation
-      run: |
-        cd docs
-        make html
-    
+      run: make -C docs html SPHINXOPTS="-W --keep-going"
+
     - name: Upload documentation artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: documentation-html
         path: docs/build/html/

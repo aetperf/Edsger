@@ -242,14 +242,14 @@ class TestPolarsAdvancedFeatures:
     def test_polars_large_dataset_conversion(self):
         """Test Polars conversion performance with larger datasets."""
         n = 10000
-        np.random.seed(42)  # For reproducible results
+        rng = np.random.default_rng(42)  # For reproducible results
 
         # Create large Polars DataFrame
         df = pl.DataFrame(
             {
-                "tail": np.random.randint(0, 1000, n),
-                "head": np.random.randint(0, 1000, n),
-                "weight": np.random.random(n),
+                "tail": rng.integers(0, 1000, n),
+                "head": rng.integers(0, 1000, n),
+                "weight": rng.random(n),
             }
         )
 

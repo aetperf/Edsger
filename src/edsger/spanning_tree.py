@@ -12,9 +12,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from edsger._graph import OUTPUT_TYPES, _Graph, _import_polars
 from edsger.graph_importer import standardize_graph_dataframe
-from edsger.kruskal import kruskal  # pylint: disable=no-name-in-module
-from edsger.path import OUTPUT_TYPES, _Graph, _import_polars
+from edsger.kruskal import kruskal
 
 # numpy output of MinimumSpanningTree.run: (tails, heads, weights)
 ForestArrays = tuple[np.ndarray, np.ndarray, np.ndarray]
@@ -89,7 +89,7 @@ class MinimumSpanningTree(_Graph):
 
     _algorithm_name = "minimum spanning tree algorithm"
 
-    def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(
         self,
         edges: pd.DataFrame,
         tail: str = "tail",

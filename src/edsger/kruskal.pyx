@@ -19,13 +19,8 @@ cimport numpy as cnp
 
 import numpy as np
 
-
-cdef inline cnp.uint32_t _find(cnp.uint32_t[::1] parent, cnp.uint32_t x) noexcept nogil:
-    """Root of the set of x, with path halving."""
-    while parent[x] != x:
-        parent[x] = parent[parent[x]]
-        x = parent[x]
-    return x
+from edsger.commons cimport check_indices
+from edsger.union_find cimport uf_find
 
 
 cpdef cnp.ndarray kruskal(
@@ -65,8 +60,8 @@ cpdef cnp.ndarray kruskal(
         Py_ssize_t order_count = order.shape[0]
         Py_ssize_t i, selected_count = 0, max_selected
         cnp.int64_t e
-        cnp.uint32_t root_t, root_h, vc
-        bint bad_vertex = False, bad_order = False
+        cnp.uint32_t root_t, root_h
+        bint bad_order = False
         cnp.uint32_t[::1] parent
         cnp.uint32_t[::1] size
         cnp.int64_t[::1] selected
@@ -83,16 +78,11 @@ cpdef cnp.ndarray kruskal(
         raise ValueError(
             f"order has {order_count} elements, more than the {edge_count} edges"
         )
-    vc = <cnp.uint32_t>vertex_count
+    check_indices(tails, vertex_count, "tail indices", "vertex count")
+    check_indices(heads, vertex_count, "head indices", "vertex count")
     with nogil:
-        for i in range(edge_count):
-            bad_vertex |= (tails[i] >= vc) | (heads[i] >= vc)
         for i in range(order_count):
             bad_order |= (order[i] < 0) | (order[i] >= edge_count)
-    if bad_vertex:
-        raise ValueError(
-            f"the vertex indices should be smaller than vertex_count {vertex_count}"
-        )
     if bad_order:
         raise ValueError(
             f"the edge positions in order should be in [0, {edge_count})"
@@ -108,8 +98,8 @@ cpdef cnp.ndarray kruskal(
             if selected_count == max_selected:
                 break
             e = order[i]
-            root_t = _find(parent, tails[e])
-            root_h = _find(parent, heads[e])
+            root_t = <cnp.uint32_t>uf_find(&parent[0], tails[e])
+            root_h = <cnp.uint32_t>uf_find(&parent[0], heads[e])
             if root_t == root_h:
                 continue
             # union by size: the smaller tree goes under the larger one

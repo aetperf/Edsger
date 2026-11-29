@@ -168,11 +168,11 @@ class TestPerformanceComparison:
 
     def create_large_graph(self, n_vertices=1000, n_edges=5000):
         """Create a large random graph for performance testing."""
-        np.random.seed(42)  # For reproducible results
+        rng = np.random.default_rng(42)  # For reproducible results
 
-        tail = np.random.randint(0, n_vertices, n_edges)
-        head = np.random.randint(0, n_vertices, n_edges)
-        weight = np.random.uniform(0.1, 10.0, n_edges)
+        tail = rng.integers(0, n_vertices, n_edges)
+        head = rng.integers(0, n_vertices, n_edges)
+        weight = rng.uniform(0.1, 10.0, n_edges)
 
         return {"tail": tail.tolist(), "head": head.tolist(), "weight": weight.tolist()}
 

@@ -17,9 +17,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from edsger._graph import VertexResult, _Graph, _resolve_output
 from edsger.graph_importer import standardize_graph_dataframe
-from edsger.path import VertexResult, _Graph, _resolve_output
-from edsger.power_iteration import (  # pylint: disable=no-name-in-module
+from edsger.power_iteration import (
     hits_csr_csc,
     katz_csc,
     pagerank_csc,
@@ -106,7 +106,7 @@ class Centrality(_Graph):
 
     _algorithm_name = "centrality algorithm"
 
-    def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(
         self,
         edges: pd.DataFrame,
         tail: str = "tail",
@@ -228,7 +228,7 @@ class Centrality(_Graph):
 
     # ------------------------------------------------------------ measures
 
-    def pagerank(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def pagerank(
         self,
         damping: float = 0.85,
         personalization: Mapping | None = None,
@@ -408,7 +408,7 @@ class Centrality(_Graph):
             self._result(authorities, "authority", output, return_series),
         )
 
-    def katz(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def katz(
         self,
         alpha: float = 0.1,
         beta: float = 1.0,

@@ -28,10 +28,8 @@ cdef functions:
 - is_empty
     Check if the heap is empty.
 - extract_min
-    Extract element with min keay from the heap,
+    Extract element with min key from the heap,
     and return its element index.
-- copy_keys_to_numpy
-    Copy the keys into a numpy array.
 - _exchange_nodes
     Exchange two nodes in the heap.
 - _min_heapify
@@ -42,13 +40,11 @@ cdef functions:
 
 """
 
-cimport numpy as cnp
-
 from edsger.commons import DTYPE_PY
 
 # Large pages / THP memory allocation support
 cdef extern from "memory_alloc.h":
-    void* thp_alloc(size_t size) nogil
+    void* thp_alloc_array(size_t count, size_t elsize) nogil
     void thp_free(void* ptr, size_t size) nogil
 from edsger.commons cimport (
     DTYPE_INF, LABELED, UNLABELED, SCANNED, DTYPE_t
@@ -56,10 +52,7 @@ from edsger.commons cimport (
 
 # Memory prefetching support
 cdef extern from "prefetch_compat.h":
-    void prefetch_t0(void*) nogil
     void prefetch_t1(void*) nogil
-    int PREFETCH_T0
-    int PREFETCH_T1
 
 
 cdef int init_pqueue(
@@ -89,8 +82,8 @@ cdef int init_pqueue(
     pqueue.length = heap_length
     pqueue.size = 0
     pqueue.element_count = element_count
-    pqueue.A = <size_t*> thp_alloc(heap_length * sizeof(size_t))
-    pqueue.Elements = <Element*> thp_alloc(element_count * sizeof(Element))
+    pqueue.A = <size_t*> thp_alloc_array(heap_length, sizeof(size_t))
+    pqueue.Elements = <Element*> thp_alloc_array(element_count, sizeof(Element))
     if pqueue.A == NULL or pqueue.Elements == NULL:
         free_pqueue(pqueue)
         pqueue.A = NULL
@@ -222,7 +215,7 @@ cdef bint is_empty(PriorityQueue* pqueue) noexcept nogil:
 
 cdef size_t extract_min(PriorityQueue* pqueue) noexcept nogil:
     """
-    Extract element with min keay from the heap,
+    Extract element with min key from the heap,
     and return its element index.
 
     input
@@ -254,38 +247,6 @@ cdef size_t extract_min(PriorityQueue* pqueue) noexcept nogil:
     _min_heapify(pqueue, 0)
 
     return element_idx
-
-
-cdef cnp.ndarray copy_keys_to_numpy(
-    PriorityQueue* pqueue,
-    size_t vertex_count
-):
-    """
-    Copy the keys into a numpy array.
-
-    input
-    =====
-    * PriorityQueue* pqueue : priority queue
-    * int vertex_count : vertex count
-    * int num_threads : number of threads for the parallel job
-
-    output
-    ======
-    * cnp.ndarray : NumPy array with all the keys
-    """
-
-    path_lengths = cnp.ndarray(vertex_count, dtype=DTYPE_PY)
-
-    cdef:
-        size_t i  # loop counter
-        DTYPE_t[::1] path_lengths_view = path_lengths
-
-    with nogil:
-
-        for i in range(vertex_count):
-            path_lengths_view[i] = pqueue.Elements[i].key
-
-    return path_lengths
 
 
 cdef void _exchange_nodes(
@@ -701,22 +662,24 @@ cpdef decrease_key_01():
     free_pqueue(&pqueue)
 
 
-cdef void heapsort(DTYPE_t[::1] values_in, DTYPE_t[::1] values_out) noexcept nogil:
+cdef int heapsort(DTYPE_t[::1] values_in, DTYPE_t[::1] values_out) noexcept nogil:
     """
-    Heap sort by inerting all the values into the priority queue,
-    and extracting them.
+    Heap sort by inserting all the values into the priority queue,
+    and extracting them. Returns -1 if the queue could not be allocated.
     """
 
     cdef:
         size_t i, length_val = <size_t>values_in.shape[0]
         PriorityQueue pqueue
 
-    init_pqueue(&pqueue, length_val, length_val)
+    if init_pqueue(&pqueue, length_val, length_val) != 0:
+        return -1
     for i in range(length_val):
         insert(&pqueue, i, values_in[i])
     for i in range(length_val):
         values_out[i] = pqueue.Elements[extract_min(&pqueue)].key
     free_pqueue(&pqueue)
+    return 0
 
 
 cpdef sort_01(int n, random_seed=124):
@@ -728,7 +691,8 @@ cpdef sort_01(int n, random_seed=124):
     rng = np.random.default_rng(random_seed)
     values_in = rng.random(size=n)
     values_out = np.empty_like(values_in, dtype=DTYPE_PY)
-    heapsort(values_in, values_out)
+    if heapsort(values_in, values_out) != 0:
+        raise MemoryError("the priority queue could not be allocated")
     values_in_sorted = np.sort(values_in)
     np.testing.assert_array_equal(values_in_sorted, values_out)
 

@@ -37,15 +37,13 @@ def detect_negative_cycle(
     csr_indptr: npt.NDArray[np.uint32],
     csr_indices: npt.NDArray[np.uint32],
     csr_data: npt.NDArray[np.float64],
-    dist_matrix: npt.NDArray[np.float64],
+    dist: npt.NDArray[np.float64],
     vertex_count: int,
 ) -> bool: ...
 def detect_negative_cycle_csc(
     csc_indptr: npt.NDArray[np.uint32],
     csc_indices: npt.NDArray[np.uint32],
     csc_data: npt.NDArray[np.float64],
-    stsp_dist: npt.NDArray[np.float64],
+    dist: npt.NDArray[np.float64],
     vertex_count: int,
 ) -> bool: ...
-def test_bf_negative_edges() -> None: ...
-def test_bf_negative_cycle() -> None: ...

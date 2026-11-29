@@ -28,14 +28,18 @@ cimport numpy as cnp
 cpdef cnp.ndarray compute_path(cnp.uint32_t[::1] path_links, Py_ssize_t vertex_idx):
     """Compute path from predecessors or successors.
 
-    Parameters:
-    -----------
-
+    Parameters
+    ----------
     path_links : cnp.uint32_t[::1]
         predecessors or successors.
-
     vertex_idx : int
         source or target vertex index.
+
+    Returns
+    -------
+    path : cnp.ndarray
+        The vertices of the path (uint32), from vertex_idx to the origin of
+        the path tree.
     """
 
     cdef Py_ssize_t path_length

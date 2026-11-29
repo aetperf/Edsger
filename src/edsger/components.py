@@ -5,12 +5,12 @@ Connected components of a directed graph.
 import numpy as np
 import pandas as pd
 
-from edsger.components_core import (  # pylint: disable=no-name-in-module
+from edsger._graph import VertexResult, _Graph, _resolve_output
+from edsger.components_core import (
     strong_components_csr,
     weak_components_csr,
 )
 from edsger.graph_importer import standardize_graph_dataframe
-from edsger.path import VertexResult, _Graph, _resolve_output
 
 CONNECTION_TYPES = ("weak", "strong")
 
@@ -78,7 +78,7 @@ class ConnectedComponents(_Graph):
 
     _algorithm_name = "connected components algorithm"
 
-    def __init__(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def __init__(
         self,
         edges: pd.DataFrame,
         tail: str = "tail",

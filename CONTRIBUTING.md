@@ -86,14 +86,15 @@ conda activate edsger
 4. Install the development dependencies and the package in editable mode:
 
    ```bash
-   pip install -r requirements-dev.txt
+   pip install --group dev
    pip install -e .
    ```
 
-5. Install `pre-commit`:
+   The dependency groups are defined in `pyproject.toml` (`--group` requires pip 25.1 or later; `uv sync --group dev` works as well). `dev` includes the `test`, `lint` and `doc` groups.
+
+5. Install the `pre-commit` hooks (`pre-commit` itself is in the `dev` group):
 
    ```bash
-   pip install pre-commit
    pre-commit install
    ```
 

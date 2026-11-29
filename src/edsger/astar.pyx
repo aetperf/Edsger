@@ -44,6 +44,7 @@ cpdef functions:
     coordinates.
 """
 
+cimport cython
 cimport numpy as cnp
 import numpy as np
 from libc.math cimport asin, cos, sin, sqrt
@@ -51,13 +52,13 @@ from libc.math cimport asin, cos, sin, sqrt
 from edsger.commons import DTYPE_PY
 from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
 from edsger.pq_4ary_inline cimport (
-    HeapNode, HEAP_OFFSET, HEAP_SENTINELS, heap_alloc, heap_grow, heap_free,
-    sift_down, sift_up, prefetch_t0)
+    HeapNode, MinHeap, heap_init, heap_release, heap_pop, heap_push,
+    prefetch_t0)
 
 
 # mean Earth radius in meters: the great-circle distances are in meters
-EARTH_RADIUS = 6371008.8
 cdef DTYPE_t EARTH_RADIUS_C = 6371008.8
+EARTH_RADIUS = EARTH_RADIUS_C
 
 cdef enum HeuristicKind:
     H_ARRAY = 0
@@ -109,8 +110,9 @@ cdef class Workspace:
     same graph.
 
     The path lengths are infinite between two runs: a run only resets the
-    vertices it has reached. A workspace must not be used by two runs at the
-    same time.
+    vertices it has reached. A workspace cannot be used by two runs at the
+    same time: a run started while another one uses the workspace raises a
+    RuntimeError.
 
     Parameters
     ----------
@@ -119,6 +121,8 @@ cdef class Workspace:
     """
     cdef:
         readonly int vertex_count
+        # whether a run is using the workspace
+        readonly bint busy
         DTYPE_t[::1] dist
         cnp.uint32_t[::1] touched
         DTYPE_t[::1] h_cache
@@ -128,6 +132,7 @@ cdef class Workspace:
         if vertex_count < 1:
             raise ValueError(f"the vertex count should be positive, got {vertex_count}")
         self.vertex_count = vertex_count
+        self.busy = False
         self.dist = np.full(vertex_count, DTYPE_INF, dtype=DTYPE_PY)
         self.touched = np.empty(vertex_count, dtype=np.uint32)
         # allocated when needed
@@ -140,6 +145,20 @@ cdef class Workspace:
         if self.predecessor is None:
             return None
         return np.asarray(self.predecessor)
+
+
+cdef int _acquire(Workspace workspace) except -1:
+    """Mark the workspace as used by a run, or raise a RuntimeError if another
+    run is using it. The test and the update are atomic, also without the GIL
+    (free-threaded Python)."""
+    with cython.critical_section(workspace):
+        if workspace.busy:
+            raise RuntimeError(
+                "the workspace is used by another run: each thread needs its "
+                "own workspace"
+            )
+        workspace.busy = True
+    return 0
 
 
 cdef int _astar(
@@ -185,30 +204,25 @@ cdef int _astar(
     """
     cdef:
         const DTYPE_t* hval
-        size_t size, i, idx, edge_end, tail_vert_idx, head_vert_idx
+        size_t i, idx, edge_end, tail_vert_idx, head_vert_idx
         size_t next_vert_idx, next_idx
         size_t touched_count = 0
-        size_t capacity = heap_length if heap_length > 0 else 1
         DTYPE_t tail_vert_val, tail_vert_key, head_vert_val
-        DTYPE_t inf = DTYPE_INF
-        HeapNode* heap_base
-        HeapNode* heap_base_new
-        HeapNode* heap
-        HeapNode last
+        MinHeap heap
+        HeapNode top
         int status = 0
 
-    length[0] = inf
+    length[0] = DTYPE_INF
     if heur.kind == H_ARRAY:
         hval = heur.values
     else:
         hval = h_cache
 
-    heap_base = heap_alloc(capacity)
-    if heap_base == NULL:
+    if heap_init(&heap, heap_length) != 0:
         return -1
-    heap = heap_base + HEAP_OFFSET
 
-    # the source vertex is inserted into the heap with key h(source)
+    # the source vertex is inserted into the heap with key h(source) (the
+    # heap has room for at least one node: the insertion cannot fail)
     dist[source] = 0.0
     touched[0] = <cnp.uint32_t>source
     touched_count = 1
@@ -216,26 +230,18 @@ cdef int _astar(
         h_cache[source] = _coordinate_heuristic(heur, source)
     if pred != NULL:
         pred[source] = <cnp.uint32_t>source
-    heap[0].key = hval[source]
-    heap[0].vert = <cnp.uint32_t>source
-    size = 1
-    for i in range(HEAP_SENTINELS):
-        heap[size + i].key = inf
+    heap_push(&heap, NULL, hval[source], <cnp.uint32_t>source)
 
     # main loop
-    while size > 0:
+    while heap.size > 0:
 
         # extract the entry with min key
-        tail_vert_idx = heap[0].vert
-        tail_vert_key = heap[0].key
-        size -= 1
-        last = heap[size]
-        heap[size].key = inf
-        if size > 0:
-            sift_down(heap, NULL, size, last.key, last.vert)
-
+        top = heap_pop(&heap, NULL)
+        tail_vert_idx = top.vert
+        tail_vert_key = top.key
+        if heap.size > 0:
             # adjacency of the next vertex to be scanned, most likely
-            next_vert_idx = heap[0].vert
+            next_vert_idx = heap.nodes[0].vert
             prefetch_t0(<void*>&dist[next_vert_idx])
             next_idx = indptr[next_vert_idx]
             if next_idx < indptr[next_vert_idx + 1]:
@@ -265,9 +271,8 @@ cdef int _astar(
                     # negative edge weight: leave the main loop, the search
                     # could otherwise loop forever on a negative cycle
                     status = -2
-                    size = 0
                     break
-                if dist[head_vert_idx] == inf:
+                if dist[head_vert_idx] == DTYPE_INF:
                     # first visit of the vertex
                     touched[touched_count] = <cnp.uint32_t>head_vert_idx
                     touched_count += 1
@@ -280,27 +285,20 @@ cdef int _astar(
                     pred[head_vert_idx] = <cnp.uint32_t>tail_vert_idx
 
                 # insert a new entry
-                if size == capacity:
-                    heap_base_new = heap_grow(heap_base, capacity, 2 * capacity)
-                    if heap_base_new == NULL:
-                        # leave the main loop
-                        status = -1
-                        size = 0
-                        break
-                    heap_base = heap_base_new
-                    heap = heap_base + HEAP_OFFSET
-                    capacity = 2 * capacity
-                i = size
-                size += 1
-                heap[size + HEAP_SENTINELS - 1].key = inf
-                sift_up(
-                    heap, NULL, i, head_vert_val + hval[head_vert_idx],
-                    <cnp.uint32_t>head_vert_idx)
+                if heap_push(
+                        &heap, NULL, head_vert_val + hval[head_vert_idx],
+                        <cnp.uint32_t>head_vert_idx) != 0:
+                    status = -1
+                    break
+
+        if status != 0:
+            # leave the main loop
+            break
 
     # cleanup: the reached vertices are reset to an infinite path length
     for i in range(touched_count):
-        dist[touched[i]] = inf
-    heap_free(heap_base, capacity)
+        dist[touched[i]] = DTYPE_INF
+    heap_release(&heap)
 
     return status
 
@@ -320,12 +318,6 @@ cdef DTYPE_t _run(
     Check the arguments, run the A* algorithm and return the path length.
     `heur` is filled by the caller, except for the coordinates of the target.
     """
-    cdef:
-        DTYPE_t length = DTYPE_INF
-        cnp.uint32_t* pred_ptr = NULL
-        DTYPE_t* h_cache_ptr = NULL
-        int status
-
     # bounds checking is disabled in this module
     check_graph_arguments(
         indptr, indices, data.shape[0], source_vert_idx, vertex_count)
@@ -343,6 +335,36 @@ cdef DTYPE_t _run(
             f"the workspace is for {workspace.vertex_count} vertices, the graph has "
             f"{vertex_count}"
         )
+    _acquire(workspace)
+    try:
+        return _run_acquired(
+            indptr, indices, data, heur, path_tracking, source_vert_idx,
+            target_vert_idx, vertex_count, workspace, heap_length)
+    finally:
+        workspace.busy = False
+
+
+cdef DTYPE_t _run_acquired(
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        DTYPE_t[::1] data,
+        Heuristic* heur,
+        bint path_tracking,
+        int source_vert_idx,
+        int target_vert_idx,
+        int vertex_count,
+        Workspace workspace,
+        int heap_length) except? -1.0:
+    """
+    Run the A* algorithm, the arguments being checked and the workspace
+    acquired by the caller.
+    """
+    cdef:
+        DTYPE_t length = DTYPE_INF
+        cnp.uint32_t* pred_ptr = NULL
+        DTYPE_t* h_cache_ptr = NULL
+        int status
+
     if heur.kind != H_ARRAY:
         if workspace.h_cache is None:
             workspace.h_cache = np.empty(vertex_count, dtype=DTYPE_PY)

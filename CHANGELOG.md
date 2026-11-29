@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Breaking Changes
+- Python 3.10 is no longer supported (end of life in October 2026): Edsger requires Python 3.11 or later
+- The `dev`, `test` and `doc` extras are replaced by dependency groups (PEP 735) of the same names: `pip install --group dev` (pip 25.1 or later). `requirements.txt` and `requirements-dev.txt` are removed. New `arrow` extra (PyArrow)
+- The self-tests compiled into the extension modules (`edsger.dijkstra.compute_sssp_01`, `edsger.bfs.test_bfs_csr_01`, ...) are moved to the test suite, except those of the `pq_4ary_dec_0b` priority queue, which test C-level functions
+- `edsger.bellman_ford.detect_negative_cycle` and `detect_negative_cycle_csc`: the distance argument is named `dist`
+- Graphs with more than 2^31 - 2 vertices (or, without `permute`, with labels from 2^31 - 2) raise a clear error: the algorithms take the vertex count as a C `int`
+
+### Deprecations
+- `edsger.utils` is deprecated: `generate_random_network` moved to `edsger.networks`, and `create_sf_network` is the one of `edsger.networks`
+
+### New Features
+- Wheels for Linux aarch64, Windows ARM64 and macOS x86_64, for CPython 3.15, and for the free-threaded builds of CPython 3.14 and 3.15, on which the algorithms run without the GIL
+- The A* and bidirectional Dijkstra workspaces refuse a concurrent use with a `RuntimeError`, instead of returning wrong results silently. The graph classes are not affected: they give each concurrent run its own workspace
+- `EDSGER_PORTABLE=1` builds binaries for the baseline instruction set (no `-march=native`), as for the wheels; conda builds are detected
+- A conda-forge recipe, in `packaging/conda-forge`
+
+### Bug Fixes
+- Windows ARM64: the prefetch header used `__builtin_prefetch` with MSVC, which does not have it
+- `HyperpathGenerating` kernel (`compute_SF_in`): the pointer and index arrays are checked in linear time; non-monotonic pointers could read out of bounds. A graph without edges no longer raises a spurious `MemoryError`
+- Power iterations (PageRank, HITS, Katz): NaN values stop the iterations (`n_iter = -1`) instead of running until `max_iter`; the module is compiled without `-ffinite-math-only`, under which the NaN tests were unreliable
+- The 4-ary heap of Dijkstra, A* and bidirectional Dijkstra is cache-line aligned, as its layout assumes, also for the small allocations; the large blocks are 2 MB aligned on Linux so that they can use transparent huge pages
+- `edsger.networks.generate_random_network`: the example of the docstring was wrong
+
+### Packaging
+- The wheels no longer ship the Cython sources and the generated C files, and the Linux binaries are stripped: about 1.4 MB per Linux wheel instead of 8 MB. The sdist only holds what is needed to build and test the package (170 KB instead of 3.5 MB)
+- SPDX license metadata, classifiers, project URLs and keywords; `setup.cfg` is removed
+- CI: lint and type checks in a separate job, tests on Linux aarch64, CPython 3.15 and free-threaded CPython 3.14 (with every test run by 4 threads at a time), coverage of the Cython code, tests of the sdist, metadata and wheel content checks before publishing, a weekly build against the development versions of Cython, NumPy and pandas, Dependabot for the actions and the pre-commit hooks
+
+### Code Quality
+- `edsger.path` is split into `edsger.shortest_path`, `edsger.pair`, `edsger.traversal`, `edsger.transit` and the private `edsger._graph`; the classes are still imported from `edsger.path` (and pickled under that name)
+- The heap operations shared by Dijkstra, A* and bidirectional Dijkstra are in `pq_4ary_inline.pxd` (`MinHeap`), the union-find of Kruskal's algorithm and of the connected components in `union_find.pxd`, the graph array checks in `commons` (`check_pointers`, `check_indices`), the four COO to CSR/CSC kernels are one fused-type kernel, and the two negative cycle detectors one kernel. Same speed for Dijkstra (within the run-to-run noise), A* and bidirectional Dijkstra 1 to 5% faster (FLA road network)
+- `DTYPE_INF` is a C constant (`DBL_MAX`) instead of a module global read through a pointer
+- McCabe complexity checked by ruff; the docstring examples are run by the tests
+
 ## Version 0.3.2 (2026-11-28)
 
 ### Breaking Changes

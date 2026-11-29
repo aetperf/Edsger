@@ -9,9 +9,11 @@ Building the package requires a C compiler.
 ```bash
 git clone https://github.com/aetperf/Edsger.git
 cd Edsger
-pip install -r requirements-dev.txt
+pip install --group dev
 pip install -e .
 ```
+
+The dependency groups are defined in `pyproject.toml`: `test`, `lint`, `doc`, and `dev`, which includes the three others. `pip install --group` requires pip 25.1 or later.
 
 The last command compiles the Cython modules. It has to be run again after a change in a `.pyx`, `.pxi` or `.pxd` file.
 
@@ -21,7 +23,7 @@ The last command compiles the Cython modules. It has to be run again after a cha
 pytest tests
 ```
 
-The results of the shortest path algorithms are compared with those of SciPy, which is installed by `requirements-dev.txt`.
+The results of the shortest path algorithms are compared with those of SciPy, which is in the `test` dependency group.
 
 ## Code style
 

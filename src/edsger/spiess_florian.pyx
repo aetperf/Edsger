@@ -27,9 +27,10 @@ cdef functions:
 import numpy as np
 cimport numpy as cnp
 
-from edsger.commons import DTYPE_PY, DTYPE_INF_PY
+from edsger.commons import DTYPE_PY, DTYPE_INF_PY, MIN_FREQ_PY
 from edsger.commons cimport (
-    DTYPE_INF, UNLABELED, SCANNED, DTYPE_t, ElementState)
+    DTYPE_INF, UNLABELED, SCANNED, DTYPE_t, ElementState, check_indices,
+    check_pointers)
 cimport edsger.pq_4ary_dec_0b as pq  # priority queue
 
 
@@ -53,38 +54,40 @@ cpdef void compute_SF_in(
     cdef:
         int edge_count = tail_indices.shape[0]
 
-    # bounds checking is disabled in this module
-    if dest_vert_index < 0 or dest_vert_index >= vertex_count:
-        raise IndexError(
-            f"destination vertex index {dest_vert_index} is out of bounds for "
-            f"{vertex_count} vertices"
-        )
-    if len(demand_indices) > 0 and np.max(demand_indices) >= vertex_count:
-        raise IndexError(
-            f"origin vertex index is out of bounds for {vertex_count} vertices"
-        )
-    if demand_values.shape[0] != demand_indices.shape[0]:
-        raise ValueError("demand_indices and demand_values should have the same length")
-    if csc_indptr.shape[0] != vertex_count + 1 or u_i_vec.shape[0] != vertex_count:
+    # bounds checking is disabled in this module: the shapes are checked
+    # first, then the content of the index arrays, in linear time
+    if vertex_count < 1 or csc_indptr.shape[0] != vertex_count + 1:
         raise ValueError(
-            "csc_indptr should have vertex_count + 1 elements and u_i_vec "
-            "vertex_count elements"
+            f"csc_indptr should have vertex_count + 1 = {vertex_count + 1} "
+            f"elements, got {csc_indptr.shape[0]}"
         )
+    if u_i_vec.shape[0] != vertex_count:
+        raise ValueError("u_i_vec should have vertex_count elements")
     if (
         csc_edge_idx.shape[0] != edge_count
         or c_a_vec.shape[0] != edge_count
         or f_a_vec.shape[0] != edge_count
         or head_indices.shape[0] != edge_count
         or v_a_vec.shape[0] != edge_count
-        or csc_indptr[vertex_count] > edge_count
     ):
         raise ValueError("the edge arrays should all have one element per edge")
-    if edge_count > 0 and (
-        np.max(csc_edge_idx) >= edge_count
-        or np.max(tail_indices) >= vertex_count
-        or np.max(head_indices) >= vertex_count
-    ):
-        raise IndexError("edge or vertex index out of bounds in the graph arrays")
+    if demand_values.shape[0] != demand_indices.shape[0]:
+        raise ValueError("demand_indices and demand_values should have the same length")
+    if dest_vert_index < 0 or dest_vert_index >= vertex_count:
+        raise IndexError(
+            f"destination vertex index {dest_vert_index} is out of bounds for "
+            f"{vertex_count} vertices"
+        )
+    check_pointers(csc_indptr, edge_count)
+    check_indices(csc_edge_idx, edge_count, "edge indices", "edge count")
+    check_indices(tail_indices, vertex_count, "tail indices", "vertex count")
+    check_indices(head_indices, vertex_count, "head indices", "vertex count")
+    try:
+        check_indices(demand_indices, vertex_count, "origins", "vertex count")
+    except ValueError as exc:
+        raise IndexError(
+            f"origin vertex index is out of bounds for {vertex_count} vertices"
+        ) from exc
 
     # initialization
     u_i_vec[<size_t>dest_vert_index] = 0.0
@@ -306,120 +309,6 @@ cdef void _SF_in_second_pass(
         v_a_new = v_i * f_a / f_i
         v_a_vec[edge_idx] = v_a_new
         v_i_vec[<size_t>head_indices[edge_idx]] += v_a_new
-
-
-# ============================================================================ #
-# tests                                                                        #
-# ============================================================================ #
-
-
-from edsger.commons import MIN_FREQ_PY, INF_FREQ_PY
-
-cpdef compute_SF_in_01():
-    """
-    Single edge network.
-
-    This network has 1 edge and 2 vertices.
-    """
-
-    volume = 1.0
-
-    f_a = MIN_FREQ_PY
-
-    csc_indptr = np.array([0, 0, 1], dtype=np.uint32)
-    csc_edge_idx = np.array([0], dtype=np.uint32)
-    c_a_vec = np.array([1.0], dtype=DTYPE_PY)
-    f_a_vec = np.array([f_a], dtype=DTYPE_PY)
-    v_a_vec = np.array([0.0], dtype=DTYPE_PY)
-    tail_indices = np.array([0], dtype=np.uint32)
-    head_indices = np.array([1], dtype=np.uint32)
-    demand_indices = np.array([0], dtype=np.uint32)
-    demand_values = np.array([volume], dtype=DTYPE_PY)
-    vertex_count = 2
-    u_i_vec = DTYPE_INF_PY * np.ones(vertex_count, dtype=DTYPE_PY)
-    dest_vert_index = 1
-
-    compute_SF_in(
-        csc_indptr,
-        csc_edge_idx,
-        c_a_vec,
-        f_a_vec,
-        tail_indices,
-        head_indices,
-        demand_indices,
-        demand_values,
-        v_a_vec,
-        u_i_vec,
-        vertex_count,
-        dest_vert_index,
-    )
-
-    assert v_a_vec[0] == volume
-    assert v_a_vec.shape[0] == 1
-
-    f_a = INF_FREQ_PY
-    f_a_vec = np.array([f_a], dtype=DTYPE_PY)
-    u_i_vec = DTYPE_INF_PY * np.ones(vertex_count, dtype=DTYPE_PY)
-
-    compute_SF_in(
-        csc_indptr,
-        csc_edge_idx,
-        c_a_vec,
-        f_a_vec,
-        tail_indices,
-        head_indices,
-        demand_indices,
-        demand_values,
-        v_a_vec,
-        u_i_vec,
-        vertex_count,
-        dest_vert_index,
-    )
-
-    assert v_a_vec[0] == volume
-    assert v_a_vec.shape[0] == 1
-
-
-cpdef compute_SF_in_02():
-    """
-    Two edges network.
-
-    This network has 2 edges and 2 vertices.
-    """
-
-    volume = 1.0
-
-    csc_indptr = np.array([0, 0, 2], dtype=np.uint32)
-    csc_edge_idx = np.array([0, 1], dtype=np.uint32)
-    c_a_vec = np.array([1.0, 1.0], dtype=DTYPE_PY)
-    f_a_vec = np.array([2.0, 1.0], dtype=DTYPE_PY)
-    v_a_vec = np.array([0.0, 0.0], dtype=DTYPE_PY)
-    tail_indices = np.array([0, 0], dtype=np.uint32)
-    head_indices = np.array([1, 1], dtype=np.uint32)
-    demand_indices = np.array([0], dtype=np.uint32)
-    demand_values = np.array([volume], dtype=DTYPE_PY)
-    vertex_count = 2
-    u_i_vec = DTYPE_INF_PY * np.ones(vertex_count, dtype=DTYPE_PY)
-    dest_vert_index = 1
-
-    compute_SF_in(
-        csc_indptr,
-        csc_edge_idx,
-        c_a_vec,
-        f_a_vec,
-        tail_indices,
-        head_indices,
-        demand_indices,
-        demand_values,
-        v_a_vec,
-        u_i_vec,
-        vertex_count,
-        dest_vert_index,
-    )
-
-    assert v_a_vec[0] == 2. / 3.
-    assert v_a_vec[1] == 1. / 3.
-    assert v_a_vec.shape[0] == 2
 
 
 # author : Francois Pacull
