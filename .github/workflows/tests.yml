@@ -29,7 +29,7 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install --group lint
-        pip install .
+        pip install ".[polars]"
     - name: Lint and check the format of the Python code with ruff
       run: |
         ruff check .
@@ -91,7 +91,7 @@ jobs:
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install --group test setuptools setuptools-scm cython numpy
+        pip install --group test setuptools setuptools-scm cython numpy pandas
     - name: Build the extensions with line tracing
       env:
         CYTHON_TRACE: "1"

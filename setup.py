@@ -192,7 +192,8 @@ extra_compile_args, extra_link_args, platform_macros = get_compiler_flags()
 # manylinux images (2.28) redirect the math functions to their *_finite
 # variants, e.g. asin to __asin_finite, which recent glibc versions do not
 # export anymore: the A* module, which calls asin for the haversine distance,
-# then fails to import. MSVC does not use these flags.
+# then fails to import. MSVC does not use these flags: see make_extension for
+# its /fp:fast flag.
 no_finite_math_only = (
     ["-fno-finite-math-only"]
     if any(flag in ("-Ofast", "-ffast-math") for flag in extra_compile_args)
@@ -245,6 +246,10 @@ def make_extension(name):
     thp = name in THP_MODULES
     compile_args = list(extra_compile_args)
     if name in NO_FINITE_MATH_MODULES:
+        # /fp:fast lets MSVC fold the NaN checks (isfinite, x != x) away
+        compile_args = [
+            "/fp:precise" if arg == "/fp:fast" else arg for arg in compile_args
+        ]
         compile_args += no_finite_math_only
     return Extension(
         f"edsger.{name}",
