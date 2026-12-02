@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Version 0.4.1 (2026-12-02)
+
+### Packaging
+- The Pyodide (WebAssembly) wheels announced in 0.4.0 are published: the CI job built Linux wheels instead, as the cibuildwheel action ignored its `platform` input. The job now fails if a wheel is not a WebAssembly one
+
 ## Version 0.4.0 (2026-12-02)
 
 ### New Features
