@@ -528,6 +528,135 @@ def generate_random_network(
     return edges
 
 
+def create_sf_gtfs() -> dict[str, pd.DataFrame]:
+    """
+    Create the network of Spiess and Florian (1989) as a GTFS feed.
+
+    Four stops, A, X, Y and B, about 1.1 km apart, are served by four lines
+    between 07:00 and 09:00 on weekdays:
+
+    ====  ===========  ===================  =======
+    Line  Route        Ride times (min)     Headway
+    ====  ===========  ===================  =======
+    1     A - B        25                   12 min
+    2     A - X - Y    7, 6                 12 min
+    3     X - Y - B    4, 4                 30 min
+    4     Y - B        10                   6 min
+    ====  ===========  ===================  =======
+
+    Lines 1 to 3 are given trip by trip, line 4 with a headway
+    (frequencies.txt). With `edsger.gtfs.from_gtfs`, the expected travel time
+    from A to B is the one of the paper, 27.75 minutes.
+
+    Returns
+    -------
+    dict of pandas.DataFrame
+        The tables 'agency', 'stops', 'routes', 'trips', 'stop_times',
+        'calendar' and 'frequencies', which `from_gtfs` accepts as a feed.
+        `to_csv(f"{name}.txt", index=False)` on each table writes the feed.
+
+    Examples
+    --------
+    >>> from edsger.gtfs import from_gtfs
+    >>> net = from_gtfs(create_sf_gtfs(), "2026-01-05", "07:00", "09:00")
+    >>> net
+    TransitNetwork(n_stops=4, n_lines=4, n_zones=0, vertex_count=16, n_edges=20)
+    """
+    agency = pd.DataFrame(
+        {
+            "agency_id": ["SF"],
+            "agency_name": ["Spiess and Florian"],
+            "agency_url": ["https://doi.org/10.1016/0191-2615(89)90034-9"],
+            "agency_timezone": ["UTC"],
+        }
+    )
+    stops = pd.DataFrame(
+        {
+            "stop_id": ["A", "X", "Y", "B"],
+            "stop_name": ["A", "X", "Y", "B"],
+            "stop_lat": [0.0, 0.01, 0.02, 0.03],
+            "stop_lon": [0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    routes = pd.DataFrame(
+        {
+            "route_id": ["1", "2", "3", "4"],
+            "agency_id": "SF",
+            "route_short_name": ["1", "2", "3", "4"],
+            "route_type": 3,
+        }
+    )
+    calendar = pd.DataFrame(
+        {
+            "service_id": ["weekday"],
+            "monday": [1],
+            "tuesday": [1],
+            "wednesday": [1],
+            "thursday": [1],
+            "friday": [1],
+            "saturday": [0],
+            "sunday": [0],
+            "start_date": ["20260101"],
+            "end_date": ["20261231"],
+        }
+    )
+
+    def clock(seconds: float) -> str:
+        seconds = int(round(seconds))
+        return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
+
+    # stops and cumulated ride times in minutes, headway in minutes
+    lines = {
+        "1": (["A", "B"], [0, 25], 12),
+        "2": (["A", "X", "Y"], [0, 7, 13], 12),
+        "3": (["X", "Y", "B"], [0, 4, 8], 30),
+        "4": (["Y", "B"], [0, 10], 6),
+    }
+    trips, stop_times = [], []
+    start, end = 7 * 3600, 9 * 3600
+    for route_id, (line_stops, times, headway) in lines.items():
+        # line 4 runs at a headway: one trip, repeated by frequencies.txt
+        departures = [start] if route_id == "4" else range(start, end, headway * 60)
+        for k, departure in enumerate(departures):
+            trip_id = f"{route_id}_{k}"
+            trips.append((route_id, "weekday", trip_id, "0"))
+            for seq, (stop_id, minutes) in enumerate(
+                zip(line_stops, times, strict=True)
+            ):
+                t = clock(departure + 60 * minutes)
+                stop_times.append((trip_id, t, t, stop_id, seq + 1))
+    trips_df = pd.DataFrame(
+        trips, columns=["route_id", "service_id", "trip_id", "direction_id"]
+    )
+    stop_times_df = pd.DataFrame(
+        stop_times,
+        columns=[
+            "trip_id",
+            "arrival_time",
+            "departure_time",
+            "stop_id",
+            "stop_sequence",
+        ],
+    )
+    frequencies = pd.DataFrame(
+        {
+            "trip_id": ["4_0"],
+            "start_time": [clock(start)],
+            "end_time": [clock(end)],
+            "headway_secs": [6 * 60],
+        }
+    )
+    return {
+        "agency": agency,
+        "stops": stops,
+        "routes": routes,
+        "trips": trips_df,
+        "stop_times": stop_times_df,
+        "calendar": calendar,
+        "frequencies": frequencies,
+    }
+
+
 # author : Francois Pacull
 # copyright : Architecture & Performance
 # email: francois.pacull@architecture-performance.fr

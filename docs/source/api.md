@@ -132,6 +132,20 @@ The instances can be pickled, to save a built graph to disk and load it in anoth
    .. autoproperty:: edges
 ```
 
+## GTFS feeds
+
+```{eval-rst}
+.. autofunction:: edsger.gtfs.from_gtfs
+
+.. autoclass:: edsger.gtfs.TransitNetwork
+   :no-members:
+
+   .. automethod:: assign
+   .. automethod:: stop_vertex
+   .. automethod:: zone_origin
+   .. automethod:: zone_destination
+```
+
 ## MinimumSpanningTree
 
 ```{eval-rst}
@@ -176,6 +190,8 @@ The classes above build the graph arrays themselves. The Cython functions of the
 
 ```{eval-rst}
 .. autofunction:: edsger.networks.create_sf_network
+
+.. autofunction:: edsger.networks.create_sf_gtfs
 
 .. autoclass:: edsger.networks.SiouxFalls
 

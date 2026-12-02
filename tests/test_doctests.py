@@ -9,6 +9,7 @@ import pytest
 MODULES = [
     "edsger.centrality",
     "edsger.components",
+    "edsger.gtfs",
     "edsger.networks",
     "edsger.path",
     "edsger.spanning_tree",

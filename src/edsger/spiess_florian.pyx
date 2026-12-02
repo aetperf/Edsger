@@ -97,6 +97,9 @@ cpdef void compute_SF_in(
         DTYPE_t u_r
         size_t h_a_count
         cnp.uint32_t[::1] edge_indices_view
+        # topological order of the hyperpath edges
+        cnp.uint32_t[::1] sorted_edges, in_degree, out_ptr, out_edges, queue
+        cnp.uint8_t[::1] done
         # vertex frequency (inverse of the maximum delay)
         DTYPE_t[::1] f_i_view
         DTYPE_t[::1] u_j_c_a_view
@@ -159,7 +162,31 @@ cpdef void compute_SF_in(
         h_a_count = len(hyperpath_indices)
         values_to_sort = -u_j_c_a_vec[hyperpath_indices]
         sorted_positions = np.argsort(values_to_sort, kind='stable')
-        edge_indices_view = hyperpath_indices[sorted_positions]
+        sorted_edges = np.ascontiguousarray(hyperpath_indices[sorted_positions])
+
+        # the volume of a vertex is complete only once all its incoming edges
+        # are loaded: the edges are loaded in a topological order of the
+        # hyperpath. The decreasing order of u_j + c_a is not enough when
+        # edges with a zero travel time tie, e.g. an edge into a vertex and
+        # an edge out of it with the same u_j + c_a.
+        edge_indices_view = np.empty(h_a_count, dtype=np.uint32)
+        in_degree = np.zeros(vertex_count, dtype=np.uint32)
+        out_ptr = np.zeros(vertex_count + 1, dtype=np.uint32)
+        out_edges = np.empty(h_a_count, dtype=np.uint32)
+        queue = np.empty(vertex_count, dtype=np.uint32)
+        done = np.zeros(h_a_count, dtype=np.uint8)
+        with nogil:
+            _topological_order(
+                sorted_edges,
+                tail_indices,
+                head_indices,
+                in_degree,
+                out_ptr,
+                out_edges,
+                queue,
+                done,
+                edge_indices_view,
+            )
 
         with nogil:
             _SF_in_second_pass(
@@ -277,6 +304,83 @@ cdef int _SF_in_first_pass_full(
 
     pq.free_pqueue(&pqueue)
     return 0
+
+
+cdef void _topological_order(
+    cnp.uint32_t[::1] sorted_edges,
+    cnp.uint32_t[::1] tail_indices,
+    cnp.uint32_t[::1] head_indices,
+    cnp.uint32_t[::1] in_degree,
+    cnp.uint32_t[::1] out_ptr,
+    cnp.uint32_t[::1] out_edges,
+    cnp.uint32_t[::1] queue,
+    cnp.uint8_t[::1] done,
+    cnp.uint32_t[::1] order,
+) noexcept nogil:
+    """Order the hyperpath edges so that every edge out of a vertex comes
+    after all the edges into it (Kahn's algorithm on the vertices). The edges
+    of a vertex keep the order of `sorted_edges`, and the vertices without
+    incoming edges are taken in this order too. The edges on a cycle of the
+    hyperpath, which only zero-cost cycles can create, are put last, in the
+    order of `sorted_edges`.
+
+    in_degree and out_ptr are zero-initialized arrays of vertex_count and
+    vertex_count + 1 elements, done of len(sorted_edges) elements.
+    """
+    cdef:
+        size_t count = sorted_edges.shape[0]
+        size_t vertex_count = in_degree.shape[0]
+        size_t i, k, edge_idx, pos, vert_idx, head_idx
+        size_t q_head = 0, q_tail = 0, n_out = 0
+
+    # in-degrees, and the out-edges of each vertex in the sorted order, as
+    # positions in sorted_edges (CSR arrays out_ptr and out_edges)
+    for i in range(count):
+        edge_idx = <size_t>sorted_edges[i]
+        in_degree[<size_t>head_indices[edge_idx]] += 1
+        out_ptr[<size_t>tail_indices[edge_idx] + 1] += 1
+    for vert_idx in range(vertex_count):
+        out_ptr[vert_idx + 1] += out_ptr[vert_idx]
+    for i in range(count):
+        edge_idx = <size_t>sorted_edges[i]
+        vert_idx = <size_t>tail_indices[edge_idx]
+        # out_ptr[vert_idx] is used as the insertion cursor, restored below
+        out_edges[<size_t>out_ptr[vert_idx]] = <cnp.uint32_t>i
+        out_ptr[vert_idx] += 1
+    for vert_idx in range(vertex_count, 0, -1):
+        out_ptr[vert_idx] = out_ptr[vert_idx - 1]
+    out_ptr[0] = 0
+
+    # the sources: tails without incoming hyperpath edges, in sorted order
+    for i in range(count):
+        vert_idx = <size_t>tail_indices[<size_t>sorted_edges[i]]
+        if in_degree[vert_idx] == 0:
+            # mark the vertex as queued with the largest degree value
+            in_degree[vert_idx] = 0xFFFFFFFF
+            queue[q_tail] = <cnp.uint32_t>vert_idx
+            q_tail += 1
+
+    while q_head < q_tail:
+        vert_idx = <size_t>queue[q_head]
+        q_head += 1
+        for k in range(<size_t>out_ptr[vert_idx], <size_t>out_ptr[vert_idx + 1]):
+            pos = <size_t>out_edges[k]
+            edge_idx = <size_t>sorted_edges[pos]
+            order[n_out] = <cnp.uint32_t>edge_idx
+            n_out += 1
+            done[pos] = 1
+            head_idx = <size_t>head_indices[edge_idx]
+            in_degree[head_idx] -= 1
+            if in_degree[head_idx] == 0:
+                in_degree[head_idx] = 0xFFFFFFFF
+                queue[q_tail] = <cnp.uint32_t>head_idx
+                q_tail += 1
+
+    # edges on cycles of the hyperpath
+    for i in range(count):
+        if not done[i]:
+            order[n_out] = sorted_edges[i]
+            n_out += 1
 
 
 cdef void _SF_in_second_pass(

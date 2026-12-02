@@ -8,9 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## Unreleased
 
 ### New Features
+- `edsger.gtfs.from_gtfs` builds a frequency-based transit network from a GTFS feed (zip file, directory or dict of DataFrames) for a date and a time period: lines grouped by route, direction and stop pattern, mean travel and dwell times, frequencies from the trips and from `frequencies.txt`, walking edges between nearby stops, and optional zones connected to their stops. `TransitNetwork.assign` loads an origin-destination demand matrix with the Spiess & Florian algorithm
+- `edsger.networks.create_sf_gtfs`: the network of Spiess and Florian as a GTFS feed
 - Wheels for Pyodide (WebAssembly, PEP 783 `pyemscripten` platform tags), for CPython 3.13 and 3.14: Edsger runs in the browser and in JupyterLite (`%pip install edsger`). The full test suite runs in Pyodide in CI. `run_many` processes the sources one after the other there, as Pyodide has no threads
 
 ### Bug Fixes
+- `HyperpathGenerating`: some of the volume could be lost when several edges had the same value of u_j + c_a, which happens with zero-time edges (boarding, alighting, connectors). The volumes are now loaded in a topological order of the hyperpath
 - 32-bit platforms: `np.repeat` was given int64 counts in the graph helpers (`_csr_outer`, `_edge_positions`), which NumPy rejects when `intp` is int32: `AStar`, `BidirectionalDijkstra` and the path edges failed
 
 ### Documentation
