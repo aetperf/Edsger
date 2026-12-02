@@ -1,0 +1,11 @@
+{
+  "name": "edsger",
+  "description": "Agent skill for Edsger, a fast graph library for Python: shortest paths, traversals, components, spanning trees, centrality and Spiess & Florian transit assignment on dataframes of edges.",
+  "author": {
+    "name": "François Pacull"
+  },
+  "homepage": "https://edsger.readthedocs.io",
+  "repository": "https://github.com/aetperf/Edsger",
+  "license": "MIT",
+  "keywords": ["graph", "shortest-path", "dijkstra", "transit-assignment", "python"]
+}

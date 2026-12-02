@@ -1,6 +1,7 @@
 # Configuration file for the Sphinx documentation builder.
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import os
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as installed_version
 
@@ -29,6 +30,7 @@ extensions = [
     "sphinx.ext.viewcode",
     "myst_parser",
     "sphinx_copybutton",
+    "sphinx_llms_txt",
 ]
 
 source_suffix = {".md": "markdown"}
@@ -74,7 +76,8 @@ html_sidebars = {
 }
 html_title = f"Edsger {version}"
 html_show_sphinx = False
-html_copy_source = False
+# the page sources are copied for sphinx-llms-txt, without a link to them
+html_copy_source = True
 html_show_sourcelink = False
 
 html_theme_options = {
@@ -95,3 +98,20 @@ html_theme_options = {
 # Copy button: do not copy the prompts and the outputs of interactive sessions
 copybutton_prompt_text = r">>> |\.\.\. |\$ "
 copybutton_prompt_is_regexp = True
+
+# llms.txt and llms-full.txt, for the AI coding assistants
+# (https://llmstxt.org): a summary of the documentation with links to the
+# pages, and the whole documentation as plain text
+llms_txt_summary = (
+    "Edsger is a Python library of graph algorithms written in Cython, for "
+    "directed graphs given as pandas or Polars dataframes of edges: shortest "
+    "paths (Dijkstra, Bellman-Ford, A*, bidirectional Dijkstra), traversals, "
+    "connected components, minimum spanning trees, centrality, and "
+    "frequency-based transit assignment (Spiess & Florian). The graph is built "
+    "once from the dataframe, then the algorithms run any number of times."
+)
+llms_txt_exclude = ["changelog", "contributing"]
+# absolute links in llms.txt: Read the Docs gives the URL of the version built
+html_baseurl = os.environ.get(
+    "READTHEDOCS_CANONICAL_URL", "https://edsger.readthedocs.io/en/latest/"
+)

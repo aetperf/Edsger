@@ -77,7 +77,7 @@ Changelog = "https://edsger.readthedocs.io/en/latest/changelog.html"
 [dependency-groups]
 test = ["pytest", "pytest-cov", "scipy", "polars", "pyarrow"]
 lint = ["ruff", "ty", "cython-lint", "pandas-stubs"]
-doc = ["sphinx", "furo", "myst-parser", "sphinx-copybutton"]
+doc = ["sphinx", "furo", "myst-parser", "sphinx-copybutton", "sphinx-llms-txt"]
 dev = [
     {include-group = "test"},
     {include-group = "lint"},

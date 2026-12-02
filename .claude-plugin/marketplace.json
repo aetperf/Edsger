@@ -1,0 +1,14 @@
+{
+  "name": "edsger",
+  "owner": {
+    "name": "François Pacull"
+  },
+  "description": "Agent skill for Edsger, a fast graph library for Python.",
+  "plugins": [
+    {
+      "name": "edsger",
+      "source": "./plugins/edsger",
+      "description": "Agent skill for writing Python code with Edsger."
+    }
+  ]
+}
