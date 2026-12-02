@@ -299,6 +299,7 @@ def test_series_heuristic_with_extra_vertices():
     )
 
 
+@pytest.mark.requires_threads
 def test_threads():
     """Concurrent runs on the same instance: one uses the workspace of the
     instance, the others temporary ones."""

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Features
+- Wheels for Pyodide (WebAssembly, PEP 783 `pyemscripten` platform tags), for CPython 3.13 and 3.14: Edsger runs in the browser and in JupyterLite (`%pip install edsger`). The full test suite runs in Pyodide in CI. `run_many` processes the sources one after the other there, as Pyodide has no threads
+
+### Bug Fixes
+- 32-bit platforms: `np.repeat` was given int64 counts in the graph helpers (`_csr_outer`, `_edge_positions`), which NumPy rejects when `intp` is int32: `AStar`, `BidirectionalDijkstra` and the path edges failed
+
 ## Version 0.3.3 (2026-11-29)
 
 ### Breaking Changes

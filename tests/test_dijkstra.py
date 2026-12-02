@@ -27,10 +27,10 @@ def test_dense_graph_heap_growth(lazy, heap_length_ratio):
         }
     )
     edges = edges.groupby(["tail", "head"], as_index=False).weight.min()
-    graph = csr_array(
-        (edges["weight"].values, (edges["tail"].values, edges["head"].values)),
-        shape=(n, n),
-    )
+    # int32 indices: the SciPy of 32-bit platforms (WebAssembly) rejects int64
+    tails = edges["tail"].to_numpy(np.int32)
+    heads = edges["head"].to_numpy(np.int32)
+    graph = csr_array((edges["weight"].values, (tails, heads)), shape=(n, n))
     path_lengths_ref = scipy_dijkstra(graph, directed=True, indices=0)
 
     sp = Dijkstra(edges, orientation="out", lazy=lazy)

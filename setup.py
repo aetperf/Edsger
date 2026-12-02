@@ -136,6 +136,13 @@ def is_universal_macos_build():
     return universal
 
 
+def is_emscripten():
+    """Cross-compilation to WebAssembly for Pyodide: platform.system() is the
+    one of the build machine, the target is in the sysconfig platform."""
+    targets = (sysconfig.get_platform(), os.environ.get("_PYTHON_HOST_PLATFORM", ""))
+    return any("emscripten" in target.lower() for target in targets)
+
+
 def unix_flags(system):
     """Flags of GCC/Clang on Linux and macOS."""
     compiler_name = "GCC/Clang" if system == "Linux" else "Clang"
@@ -177,6 +184,10 @@ def get_compiler_flags():
         if system == "Windows" and not is_mingw():
             return ["/Od"], [], []
         return ["-O0", "-g"], [], []  # Debug flags for accurate coverage
+    if is_emscripten():
+        print("Building for WebAssembly (Pyodide)")
+        # no LTO or PLT options for the side modules loaded by Pyodide
+        return ["-O3", "-g0"], [], []
     if system == "Windows":
         return mingw_flags() if is_mingw() else msvc_flags()
     if system in ("Linux", "Darwin"):
@@ -243,7 +254,8 @@ trace_macros = [("CYTHON_TRACE_NOGIL", "1")] if is_coverage_build() else []
 
 def make_extension(name):
     """Extension of the Cython module `name`, with the flags defined above."""
-    thp = name in THP_MODULES
+    # WebAssembly has no huge pages, and its mmap is emulated with malloc
+    thp = name in THP_MODULES and not is_emscripten()
     compile_args = list(extra_compile_args)
     if name in NO_FINITE_MATH_MODULES:
         # /fp:fast lets MSVC fold the NaN checks (isfinite, x != x) away

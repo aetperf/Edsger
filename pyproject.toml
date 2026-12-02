@@ -113,6 +113,7 @@ testpaths = [
 markers = [
     "performance: marks tests as performance benchmarks (deselect with '-m \"not performance\"')",
     "thread_unsafe: not run in parallel threads by pytest-run-parallel (free-threaded CI job)",
+    "requires_threads: starts threads, skipped on the platforms without them (Pyodide)",
 ]
 
 [tool.coverage.run]
@@ -161,7 +162,9 @@ python-version = "3.11"
 build = ["cp311-*", "cp312-*", "cp313-*", "cp314-*", "cp314t-*", "cp315-*", "cp315t-*"]
 # 32-bit x86: NumPy and pandas publish no wheels for it, so these wheels could
 # not even be tested (pip would build NumPy from source in the test environment)
-skip = ["*_i686", "*-win32"]
+# Pyodide: the Python versions of its stable releases only, the Pyodide of
+# CPython 3.15 is an alpha
+skip = ["*_i686", "*-win32", "cp311-pyodide*", "cp312-pyodide*", "cp315-pyodide*"]
 # Smoke test of each wheel, in a fresh environment: every compiled module is
 # imported, and a few algorithms are run. It catches the wheels that cannot be
 # imported (missing symbols, illegal instructions). The full test suite is not
@@ -175,6 +178,11 @@ test-command = "python {project}/scripts/wheel_smoke_test.py"
 # the distributed binaries (the manylinux Python is configured with -g).
 before-all = "dnf install -y clang lld"
 environment = { CC = "clang", LDFLAGS = "-fuse-ld=lld" }
+
+[tool.cibuildwheel.pyodide]
+# WebAssembly wheels: the full test suite is run in Pyodide, with Node.js
+test-requires = ["pytest", "scipy", "pyarrow"]
+test-command = "python -m pytest {project}/tests -q -p no:cacheprovider -rs"
 
 [[tool.cibuildwheel.overrides]]
 # The musllinux images are based on Alpine

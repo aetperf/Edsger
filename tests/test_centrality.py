@@ -542,7 +542,7 @@ def test_csr_from_csc(permute, weight):
     indptr, indices, data = c._get_csr()
 
     vertex_count = len(c._indptr) - 1
-    csc_heads = np.repeat(np.arange(vertex_count), np.diff(c._indptr))
+    csc_heads = np.repeat(np.arange(vertex_count), np.diff(c._indptr).astype(np.intp))
     order = np.argsort(c._indices, kind="stable")
     ref_indptr = np.zeros(vertex_count + 1, dtype=np.int64)
     np.cumsum(np.bincount(c._indices, minlength=vertex_count), out=ref_indptr[1:])
