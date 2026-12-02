@@ -200,6 +200,7 @@ def test_permute_negative_labels():
             check_path(edges, path, source, target, length)
 
 
+@pytest.mark.requires_threads
 def test_threads():
     edges = random_edges(seed=8, n=2000, m=10000)
     bd = BidirectionalDijkstra(edges)

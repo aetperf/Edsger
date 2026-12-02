@@ -68,3 +68,6 @@ mkdocs.yml
 .venv*/
 .conda*/
 .python-version
+
+# pyodide-build working folder (cibuildwheel --platform pyodide)
+.pyodide_build/

@@ -54,6 +54,7 @@ def test_workspace_released_after_run_and_error():
     assert not ws.busy
 
 
+@pytest.mark.requires_threads
 @pytest.mark.parametrize("module", ["astar", "bidirectional"])
 def test_shared_workspace_never_gives_wrong_results(module):
     """Threads sharing a workspace: each run returns the right path length,
@@ -113,6 +114,7 @@ def test_shared_workspace_never_gives_wrong_results(module):
     assert not ws.busy
 
 
+@pytest.mark.requires_threads
 def test_graph_objects_shared_by_threads():
     """The graph classes give each concurrent run its own workspace."""
     n = 40
