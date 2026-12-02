@@ -3,6 +3,7 @@
 import doctest
 import importlib
 
+import numpy as np
 import pytest
 
 MODULES = [
@@ -17,6 +18,11 @@ MODULES = [
 
 # doctest patches linecache: it cannot run in several threads at a time
 @pytest.mark.thread_unsafe
+# int32 is the default integer of NumPy on 32-bit platforms (WebAssembly):
+# the outputs then print without the ", dtype=int32" of the examples
+@pytest.mark.skipif(
+    np.dtype(np.intp).itemsize < 8, reason="int32 arrays print differently"
+)
 @pytest.mark.parametrize("name", MODULES)
 def test_docstring_examples(name):
     module = importlib.import_module(name)

@@ -52,6 +52,7 @@ Single-source shortest paths from one vertex of the USA road network, best of 5 
 installation
 quickstart
 coming_from
+ai_assistants
 ```
 
 ```{toctree}

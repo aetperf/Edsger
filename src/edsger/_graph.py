@@ -3,6 +3,7 @@ the vertex labels, the output types, and the pickling."""
 
 import numbers
 import os
+import sys
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Union
@@ -38,6 +39,9 @@ _UINT32_MAX = int(np.iinfo(np.uint32).max)
 
 # Largest vertex count: the Cython routines take it as a C int
 _VERTEX_COUNT_MAX = int(np.iinfo(np.int32).max) - 1
+
+# Pyodide: WebAssembly in a browser, without threads
+_NO_THREADS = sys.platform == "emscripten"
 
 
 def _resolve_output(output: str | None, return_series: bool) -> str:
@@ -443,7 +447,8 @@ class _Graph(_Picklable):
 
     def _csr_outer(self, indptr: np.ndarray) -> np.ndarray:
         """The row of each entry of a CSR (or CSC) matrix."""
-        counts = np.diff(indptr.astype(np.int64, copy=False))
+        # np.repeat takes intp counts: int32 on 32-bit platforms (WebAssembly)
+        counts = np.diff(indptr.astype(np.int64, copy=False)).astype(np.intp)
         return np.repeat(np.arange(self._n_vertices, dtype=np.uint32), counts)
 
     def _restore_transient(self) -> None:
@@ -632,6 +637,8 @@ class _Graph(_Picklable):
         rows = rows.astype(np.int64)
         starts = self._indptr[rows].astype(np.int64)
         counts = self._indptr[rows + 1].astype(np.int64) - starts
+        # np.repeat takes intp counts: int32 on 32-bit platforms (WebAssembly)
+        counts = counts.astype(np.intp)
         # all the edges leaving the given rows, and the pair each one belongs to
         first = np.repeat(np.cumsum(counts) - counts, counts)
         candidates = np.repeat(starts, counts) + (np.arange(counts.sum()) - first)
@@ -812,14 +819,15 @@ class _VertexGraph(_Graph):
 
 
 def _check_n_jobs(n_jobs) -> int:
-    """Check the number of threads, None meaning all the CPUs."""
+    """Check the number of threads, None meaning all the CPUs. In Pyodide
+    (WebAssembly in a browser), threads cannot be started: always 1."""
     if n_jobs is None:
-        return os.cpu_count() or 1
+        return 1 if _NO_THREADS else (os.cpu_count() or 1)
     if isinstance(n_jobs, bool) or not isinstance(n_jobs, numbers.Integral):
         raise TypeError(f"argument 'n_jobs' must be an integer, got {n_jobs!r}")
     if n_jobs < 1:
         raise ValueError(f"argument 'n_jobs' must be positive, got {n_jobs}")
-    return int(n_jobs)
+    return 1 if _NO_THREADS else int(n_jobs)
 
 
 def _map_threads(function, count: int, n_jobs: int) -> None:
