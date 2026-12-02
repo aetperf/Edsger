@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## Version 0.4.0 (2026-12-02)
 
 ### New Features
 - `edsger.gtfs.from_gtfs` builds a frequency-based transit network from a GTFS feed (zip file, directory or dict of DataFrames) for a date and a time period: lines grouped by route, direction and stop pattern, mean travel and dwell times, frequencies from the trips and from `frequencies.txt`, walking edges between nearby stops, and optional zones connected to their stops. `TransitNetwork.assign` loads an origin-destination demand matrix with the Spiess & Florian algorithm
