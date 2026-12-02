@@ -73,3 +73,109 @@ hp.edges[["tail", "head", "volume"]]
 
 
 For a complete network with stops, lines and transfers, see the [transit assignment example](../examples/transit_assignment.md).
+
+## From a GTFS feed
+
+`edsger.gtfs.from_gtfs` builds the network from a [GTFS](https://gtfs.org) feed, the format in which transit agencies publish their timetables. It selects the trips running on a date and leaving their first stop within a time period, and groups them into lines: the trips of a route with the same sequence of stops. A line gets the mean travel and dwell times of its trips, and a frequency equal to its number of departures in the period divided by the length of the period.
+
+The feed is a zip file, a directory of GTFS text files, or a dict of DataFrames. `create_sf_gtfs` gives the network of Spiess and Florian in this format: four stops, A, X, Y and B, and four lines running from 07:00 to 09:00 on weekdays.
+
+```python
+from edsger.gtfs import from_gtfs
+from edsger.networks import create_sf_gtfs
+
+net = from_gtfs(create_sf_gtfs(), date="2026-01-05", start="07:00", end="09:00")
+net
+```
+
+% output
+
+    TransitNetwork(n_stops=4, n_lines=4, n_zones=0, vertex_count=16, n_edges=20)
+
+% /output
+
+```python
+net.lines[["line_id", "route_id", "n_stops", "n_trips", "headway"]]
+```
+
+% output
+
+      line_id route_id  n_stops  n_trips  headway
+    0   1:0:0        1        2       10    720.0
+    1   2:0:0        2        3       10    720.0
+    2   3:0:0        3        3        4   1800.0
+    3   4:0:0        4        2       20    360.0
+
+% /output
+
+Each stop is a vertex, and each line has a departure and an arrival vertex at each of its stops. The edges have a `kind`: `boarding`, from a stop onto a line, with the frequency of the line; `ride`, from one stop of a line to the next; `dwell`, staying on board at a stop; `alighting`; and `walk`, between stops closer than `max_walk_distance` (200 m by default). The times are in seconds.
+
+```python
+net.edges.head(8)
+```
+
+% output
+
+       tail  head  trav_time      freq      kind line_id from_stop_id to_stop_id
+    0     0     4        0.0  0.002778  boarding   1:0:0            A          A
+    1     0     5        0.0  0.002778  boarding   2:0:0            A          A
+    2     2     6        0.0  0.002778  boarding   2:0:0            X          X
+    3     2     7        0.0  0.001111  boarding   3:0:0            X          X
+    4     3     8        0.0  0.001111  boarding   3:0:0            Y          Y
+    5     3     9        0.0  0.005556  boarding   4:0:0            Y          Y
+    6     4    10     1500.0       inf      ride   1:0:0            A          B
+    7     5    11      420.0       inf      ride   2:0:0            A          X
+
+% /output
+
+`net.edges` is ready for `HyperpathGenerating`, and `stop_vertex` gives the vertex of a stop. The expected travel time from A to B is the one of the paper, 27.75 minutes:
+
+```python
+hp = HyperpathGenerating(net.edges)
+hp.run(origin=net.stop_vertex("A"), destination=net.stop_vertex("B"), volume=1.0)
+float(hp.u_i_vec[net.stop_vertex("A")]) / 60.0
+```
+
+% output
+
+    27.750000000000057
+
+% /output
+
+The waiting time at a stop is half the combined headway of the attractive lines, as in the paper: `waiting_factor=1.0` makes it the full headway.
+
+### Zones and demand matrices
+
+The demand of a transport model is usually given between zones. With `zones`, a DataFrame of `zone_id`, `lon` and `lat`, each zone is connected by walking edges to the stops within `max_connector_distance` (500 m by default), or to its nearest stop. `assign` then loads a demand matrix with the Spiess & Florian algorithm, one destination at a time, and returns the edges with their `volume`.
+
+```python
+import pandas as pd
+
+zones = pd.DataFrame(
+    {"zone_id": ["north", "south"], "lon": [0.0, 0.0], "lat": [-0.002, 0.032]}
+)
+net = from_gtfs(create_sf_gtfs(), "2026-01-05", "07:00", "09:00", zones=zones)
+demand = pd.DataFrame(
+    {"origin": ["north"], "destination": ["south"], "volume": [120.0]}
+)
+loaded = net.assign(demand)
+loaded.loc[
+    loaded["kind"] == "ride", ["line_id", "from_stop_id", "to_stop_id", "volume"]
+]
+```
+
+% output
+
+       line_id from_stop_id to_stop_id  volume
+    6    1:0:0            A          B    60.0
+    7    2:0:0            A          X    60.0
+    8    2:0:0            X          Y    60.0
+    9    3:0:0            X          Y     0.0
+    10   3:0:0            Y          B    10.0
+    11   4:0:0            Y          B    50.0
+
+% /output
+
+Each zone has an origin vertex, with edges to its stops, and a destination vertex, with edges from its stops, so that no path goes through a zone. A demand that cannot reach its destination is reported with a warning.
+
+On the GTFS feed of the Boston area (7,000 stops, 431 lines in the morning peak), `from_gtfs` builds the network in about 4 seconds, and the assignment of 2,000 origin-destination pairs between 200 zones takes about 2 seconds.
