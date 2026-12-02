@@ -28,6 +28,24 @@ The wheels only use the baseline instruction set of their architecture, so that 
 
 On the free-threaded builds of CPython, the algorithms run without the GIL: several graphs, or several copies of a graph, can be processed by parallel threads. A graph object can be shared by several threads: each run returns its own result, while the path stored for `get_path` is the one of the last run to finish.
 
+## In the browser (Pyodide)
+
+Wheels are also published for [Pyodide](https://pyodide.org), the Python distribution for WebAssembly, so that Edsger runs in a web browser or in Node.js, for example in [JupyterLite](https://jupyter.org/try-jupyter/lab/):
+
+```python
+%pip install edsger
+```
+
+or, in Pyodide itself:
+
+```python
+import micropip
+
+await micropip.install("edsger")
+```
+
+NumPy and pandas come from the Pyodide distribution. Pyodide has no threads: `run_many` then runs the sources one after the other, whatever `n_jobs` is. WebAssembly is a 32-bit platform, which limits the graphs to the memory available to the browser tab (at most 4 GB). The code runs about 3 times slower than the native wheels: on the Florida road network (1 million vertices), a one-to-all Dijkstra takes 118 ms in Node.js, against 43 ms natively on the same laptop.
+
 ## From source
 
 ```bash

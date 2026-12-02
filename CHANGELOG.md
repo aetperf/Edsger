@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### New Features
+- Wheels for Pyodide (WebAssembly, PEP 783 `pyemscripten` platform tags), for CPython 3.13 and 3.14: Edsger runs in the browser and in JupyterLite (`%pip install edsger`). The full test suite runs in Pyodide in CI. `run_many` processes the sources one after the other there, as Pyodide has no threads
+
+### Bug Fixes
+- 32-bit platforms: `np.repeat` was given int64 counts in the graph helpers (`_csr_outer`, `_edge_positions`), which NumPy rejects when `intp` is int32: `AStar`, `BidirectionalDijkstra` and the path edges failed
+
 ### Documentation
 - Agent skill for AI coding assistants (`plugins/edsger/skills/edsger/SKILL.md`, Agent Skills format), installable as a Claude Code plugin from the repository; its examples run with the tests
 - `llms.txt` and `llms-full.txt` published with the documentation, and a new "AI coding assistants" page

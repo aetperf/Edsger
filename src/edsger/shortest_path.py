@@ -293,6 +293,8 @@ class Dijkstra(_VertexGraph):
             Type of the result, see below.
         n_jobs : int, optional (default=None)
             Number of threads. None uses all the CPUs (`os.cpu_count()`).
+            In Pyodide, which has no threads, the sources are processed one
+            after the other.
         heap_length_ratio : float, optional (default=1.0)
             Initial capacity of the priority queue, as in `run`.
 

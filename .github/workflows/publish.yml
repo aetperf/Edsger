@@ -91,9 +91,28 @@ jobs:
           name: dist-wheels-${{ matrix.os }}
           path: wheelhouse/*.whl
 
+  build_pyodide:
+    # WebAssembly wheels for Pyodide (PEP 783), tested with the full test
+    # suite in Node.js: see [tool.cibuildwheel.pyodide] in pyproject.toml
+    name: Build wheels for Pyodide
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # setuptools-scm needs the tags
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v4.3.5
+        with:
+          platform: pyodide
+          output-dir: wheelhouse
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-wheels-pyodide
+          path: wheelhouse/*.whl
+
   check_wheels:
     name: Check the wheels
-    needs: build_wheels
+    needs: [build_wheels, build_pyodide]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
