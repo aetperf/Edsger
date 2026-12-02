@@ -157,7 +157,7 @@ assert abs(ranks.sum() - 1.0) < 1e-9
 
 ## Transit assignment (Spiess & Florian)
 
-`HyperpathGenerating` computes optimal strategies on a frequency-based transit network and assigns a demand to it. Each edge has a travel time `trav_time` and a frequency `freq`, **in vehicles per unit of travel time** (with times in seconds and a bus every 10 minutes: `freq = 1 / 600`). The waiting time at a boarding edge is `1 / freq`. Edges without waiting (riding, alighting, walking) have `freq = np.inf`.
+`HyperpathGenerating` computes optimal strategies on a frequency-based transit network and assigns a demand to it. Each edge has a travel time `trav_time` and a frequency `freq`, **in vehicles per unit of travel time** (with times in seconds and a bus every 10 minutes: `freq = 1 / 600`). The expected waiting time at a stop is `1 / freq`, summed over the attractive lines: `1 / (f1 + f2 + ...)`. This is the full headway, as with exponentially distributed headways; for regular headways and travellers arriving at random (the convention of Spiess and Florian, waiting half the headway), give the boarding edges **twice** the line frequency, as `create_sf_network` does. Edges without waiting (riding, alighting, walking) have `freq = np.inf`.
 
 The network is modelled with one vertex per stop and one boarding/alighting vertex per line at each stop: boarding edges carry the line frequency, the in-vehicle edges carry the ride time.
 
@@ -180,7 +180,7 @@ assert np.allclose(hp.edges["volume"], [50.0, 50.0, 50.0])  # edge volumes
 
 - One destination per run; several origins with one volume each: `run(origin=[0, 1], destination=2, volume=[100.0, 50.0])`. For an origin-destination matrix, loop over the destinations and add up the volumes.
 - `u_i_vec[v]` is the expected travel time from `v` to the destination, waiting included. The volumes are in the `volume` column of `hp.edges`.
-- `edsger.networks.create_sf_network()` builds the network of the original paper, as a complete example of stops, lines and transfers.
+- `edsger.networks.create_sf_network()` builds the network of the original paper, as a complete example of stops, lines and transfers (with the doubled frequencies: 27.75 minutes from A to B).
 
 ## Coming from NetworkX or SciPy
 
