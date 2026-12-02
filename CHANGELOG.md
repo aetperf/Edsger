@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Documentation
+- Agent skill for AI coding assistants (`plugins/edsger/skills/edsger/SKILL.md`, Agent Skills format), installable as a Claude Code plugin from the repository; its examples run with the tests
+- `llms.txt` and `llms-full.txt` published with the documentation, and a new "AI coding assistants" page
+
 ## Version 0.3.3 (2026-11-29)
 
 ### Breaking Changes

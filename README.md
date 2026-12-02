@@ -73,6 +73,17 @@ Dijkstra's algorithm takes about one second on the USA road network of the [9th 
 
 Single-source shortest paths from one vertex of the USA road network, best of 5 runs. The Linux and Windows timings come from two different machines. The method and the versions are given in the [benchmarks](https://edsger.readthedocs.io/en/latest/benchmarks.html) page.
 
+## AI coding assistants
+
+An [agent skill](plugins/edsger/skills/edsger/SKILL.md) helps AI coding assistants use Edsger correctly. In Claude Code:
+
+```text
+/plugin marketplace add aetperf/Edsger
+/plugin install edsger@edsger
+```
+
+The documentation is also available as [llms.txt](https://edsger.readthedocs.io/en/latest/llms.txt) and [llms-full.txt](https://edsger.readthedocs.io/en/latest/llms-full.txt).
+
 ## Contributing
 
 Bug reports and pull requests are welcome on [GitHub](https://github.com/aetperf/Edsger/issues). See the [contributing](https://edsger.readthedocs.io/en/latest/contributing.html) page for the development setup.
