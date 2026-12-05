@@ -16,12 +16,14 @@
 
 Edsger is a Python library of graph algorithms for directed graphs, written in [Cython](https://cython.org/). A graph is given as a dataframe of edges, from [pandas](https://pandas.pydata.org/) or [Polars](https://pola.rs/), and the results come back as [NumPy](https://numpy.org/) arrays, pandas Series or Polars DataFrames.
 
+Edsger also does transit assignment: it builds a frequency-based transit network from a [GTFS](https://gtfs.org) feed and loads a demand matrix on it with the optimal strategies of Spiess and Florian.
+
 | Family | Classes |
 |---|---|
 | Shortest paths | `Dijkstra`, `BellmanFord`, `AStar`, `BidirectionalDijkstra` |
 | Traversal and components | `BFS`, `DFS`, `ConnectedComponents` |
 | Spanning trees and centrality | `MinimumSpanningTree`, `Centrality` (PageRank, HITS, Katz) |
-| Transit assignment | `HyperpathGenerating` (Spiess and Florian's optimal strategies) |
+| Transit assignment | `HyperpathGenerating` (Spiess and Florian's optimal strategies), `gtfs.from_gtfs`, `TransitNetwork` |
 
 Documentation: [https://edsger.readthedocs.io/en/latest/](https://edsger.readthedocs.io/en/latest/)
 
@@ -65,13 +67,51 @@ dijkstra.get_path(vertex_idx=4)
 
 The other classes are described in the [quick start](https://edsger.readthedocs.io/en/latest/quickstart.html).
 
+## Transit assignment
+
+`edsger.gtfs.from_gtfs` builds a transit network from a GTFS feed, the format in which transit agencies publish their timetables, for a date and a time period. The trips are grouped into lines, each with its travel times and its frequency. With zones, `assign` loads an origin-destination demand matrix and returns the edges of the network with their volume.
+
+The feed is a zip file, a directory or a dict of DataFrames. Here it is the small network of Spiess and Florian's paper, with four stops and four lines:
+
+```python
+import pandas as pd
+
+from edsger.gtfs import from_gtfs
+from edsger.networks import create_sf_gtfs
+
+zones = pd.DataFrame(
+    {"zone_id": ["north", "south"], "lon": [0.0, 0.0], "lat": [-0.002, 0.032]}
+)
+net = from_gtfs(
+    create_sf_gtfs(), date="2026-01-05", start="07:00", end="09:00", zones=zones
+)
+
+demand = pd.DataFrame(
+    {"origin": ["north"], "destination": ["south"], "volume": [120.0]}
+)
+loaded = net.assign(demand)
+loaded.loc[
+    loaded["kind"] == "ride", ["line_id", "from_stop_id", "to_stop_id", "volume"]
+]
+```
+
+       line_id from_stop_id to_stop_id  volume
+    6    1:0:0            A          B    60.0
+    7    2:0:0            A          X    60.0
+    8    2:0:0            X          Y    60.0
+    9    3:0:0            X          Y     0.0
+    10   3:0:0            Y          B    10.0
+    11   4:0:0            Y          B    50.0
+
+The 120 passengers are split between the lines according to their frequencies and travel times. On the GTFS feed of the Boston area (7,000 stops, 431 lines in the morning peak), the network is built in about 4 seconds, and 2,000 origin-destination pairs between 200 zones are assigned in about 2 seconds. See the [transit guide](https://edsger.readthedocs.io/en/latest/guide/transit.html).
+
 ## Performance
 
-Dijkstra's algorithm takes about one second on the USA road network of the [9th DIMACS implementation challenge](https://archive.dimacs.rutgers.edu/Workshops/Challenge9/), which has 23.9 million vertices and 57.7 million edges.
+Dijkstra's algorithm takes 1.1 seconds on the USA road network of the [9th DIMACS implementation challenge](https://archive.dimacs.rutgers.edu/Workshops/Challenge9/), which has 23.9 million vertices and 57.7 million edges.
 
-<img src="https://raw.githubusercontent.com/aetperf/edsger/release/docs/source/assets/dijkstra_benchmark_comparison.png" alt="Run time of Dijkstra's algorithm on the USA road network, for Edsger, NetworKit, graph-tool and SciPy" width="700">
+<img src="https://raw.githubusercontent.com/aetperf/edsger/release/docs/source/assets/dijkstra_benchmark_comparison.png" alt="Run time of Dijkstra's algorithm on the USA road network, for Edsger, SciPy, graph-tool, NetworKit, igraph and rustworkx" width="700">
 
-Single-source shortest paths from one vertex of the USA road network, best of 5 runs. The Linux and Windows timings come from two different machines. The method and the versions are given in the [benchmarks](https://edsger.readthedocs.io/en/latest/benchmarks.html) page.
+Single-source shortest paths from one vertex of the USA road network, best of 5 runs on Linux, with the Edsger wheel from PyPI. The method, the versions and two smaller networks are given in the [benchmarks](https://edsger.readthedocs.io/en/latest/benchmarks.html) page.
 
 ## AI coding assistants
 
