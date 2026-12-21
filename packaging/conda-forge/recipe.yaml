@@ -13,7 +13,7 @@
 
 context:
   name: edsger
-  version: "0.3.3"
+  version: "0.4.1"
 
 package:
   name: ${{ name }}
@@ -21,7 +21,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
-  sha256: 1ef8a38e81a065650359f0d4dfc2fe4f691dee91b6faa0bc3ac2bc5830685f11
+  sha256: 7ab7860acbe88edc387fe839228e35b1e83dc56a71379b4ef899545e119ad8a0
 
 build:
   number: 0
