@@ -1,86 +1,191 @@
 {
-  "timestamp": "2026-11-12T23:20:49.080224",
+  "timestamp": "2026-12-05T15:52:20.351972",
   "os": "linux",
   "network": "USA",
   "system_info": {
     "python_version": "3.14.2",
-    "platform": "Linux-5.15.0-203-generic-x86_64-with-glibc2.35",
+    "platform": "Linux-5.15.0-204-generic-x86_64-with-glibc2.35",
     "processor": "x86_64",
     "cpu_model": "12th Gen Intel(R) Core(TM) i9-12900H",
     "os_name": "Linux",
     "conda_version": "conda 26.1.1",
-    "edsger_version": "0.1.7.post1.dev22+g00f6618d5.d20261112",
-    "edsger_release": "0.3.0",
+    "edsger_version": "0.4.1",
+    "edsger_location": "/tmp/claude-1000/s/097111749889/scratchpad/bench/venv/lib/python3.14/site-packages/edsger",
     "networkit_version": "11.3",
     "graph-tool_version": "3.9",
+    "graph-tool_python": "/home/francois/miniconda3/envs/py314/bin/python",
     "scipy_version": "1.18.1",
-    "numpy_version": "2.5.4",
+    "igraph_version": "1.0.0",
+    "rustworkx_version": "0.18.1",
+    "numpy_version": "2.5.5",
     "pandas_version": "3.1.1",
     "available_packages": [
       "edsger",
       "networkit",
       "graph-tool",
       "scipy",
+      "igraph",
+      "rustworkx",
       "numpy",
       "pandas"
-    ]
+    ],
+    "failed_libraries": []
   },
   "benchmark_results": [
     {
       "library": "E",
       "times": [
-        1.0845,
-        1.0811,
-        1.0483,
-        1.0532,
-        1.0472
+        1.1913,
+        1.1363,
+        1.1455,
+        1.1366,
+        1.1474
       ],
-      "min_time": 1.0472,
-      "avg_time": 1.06286,
-      "std_time": 0.016440997536646025,
-      "total_duration": 11.606992483139038
-    },
-    {
-      "library": "NK",
-      "times": [
-        5.1902,
-        5.0829,
-        5.09,
-        5.09,
-        5.0818
-      ],
-      "min_time": 5.0818,
-      "avg_time": 5.10698,
-      "std_time": 0.041751857443711314,
-      "total_duration": 30.157071590423584
-    },
-    {
-      "library": "GT",
-      "times": [
-        4.8899,
-        4.9069,
-        4.8912,
-        4.8943,
-        4.8989
-      ],
-      "min_time": 4.8899,
-      "avg_time": 4.896240000000001,
-      "std_time": 0.0061655818865700325,
-      "total_duration": 31.428333282470703
+      "min_time": 1.1363,
+      "avg_time": 1.15142,
+      "std_time": 0.020444402656962117,
+      "total_duration": 8.908509492874146,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 752.6,
+          "peak_mb": 752.5
+        },
+        "graph_data_mb": {
+          "indptr": 91.4,
+          "indices": 220.1,
+          "weights": 440.3
+        },
+        "run": {
+          "retained_mb": 182.7,
+          "peak_mb": 205.5
+        }
+      }
     },
     {
       "library": "SciPy",
       "times": [
-        2.8607,
-        2.9976,
-        2.8791,
-        2.9086,
-        2.9787
+        3.1154,
+        3.144,
+        3.1917,
+        3.0675,
+        3.1397
       ],
-      "min_time": 2.8607,
-      "avg_time": 2.9249400000000003,
-      "std_time": 0.0541566099382152,
-      "total_duration": 54.566731691360474
+      "min_time": 3.0675,
+      "avg_time": 3.1316599999999997,
+      "std_time": 0.04050336282335087,
+      "total_duration": 18.875084161758423,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 752.0,
+          "peak_mb": 1192.2
+        },
+        "run": {
+          "retained_mb": 183.0,
+          "peak_mb": 185.2
+        }
+      }
+    },
+    {
+      "library": "GT",
+      "times": [
+        5.3607,
+        5.0689,
+        5.1089,
+        5.0796,
+        5.0722
+      ],
+      "min_time": 5.0689,
+      "avg_time": 5.13806,
+      "std_time": 0.11221148960779356,
+      "total_duration": 34.92985558509827,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 3620.2,
+          "peak_mb": 3619.9
+        },
+        "run": {
+          "retained_mb": 184.2,
+          "peak_mb": 550.4
+        }
+      }
+    },
+    {
+      "library": "NK",
+      "times": [
+        5.4387,
+        5.2955,
+        5.293,
+        5.3041,
+        5.2824
+      ],
+      "min_time": 5.2824,
+      "avg_time": 5.32274,
+      "std_time": 0.05839173229148109,
+      "total_duration": 35.8787055015564,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 5278.0,
+          "peak_mb": 6657.4
+        },
+        "run": {
+          "retained_mb": 548.4,
+          "peak_mb": 753.9
+        }
+      }
+    },
+    {
+      "library": "IG",
+      "times": [
+        11.9877,
+        12.1518,
+        12.166,
+        12.1464,
+        12.1649
+      ],
+      "min_time": 11.9877,
+      "avg_time": 12.12336,
+      "std_time": 0.06824522254341309,
+      "total_duration": 88.92025089263916,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 4337.5,
+          "peak_mb": 4337.9
+        },
+        "run": {
+          "retained_mb": 916.7,
+          "peak_mb": 2489.8
+        }
+      }
+    },
+    {
+      "library": "RX",
+      "times": [
+        9.2107,
+        8.8935,
+        8.368,
+        8.3797,
+        8.4079
+      ],
+      "min_time": 8.368,
+      "avg_time": 8.651959999999999,
+      "std_time": 0.3420105355102381,
+      "total_duration": 65.47183132171631,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 3498.8,
+          "peak_mb": 3597.9
+        },
+        "run": {
+          "retained_mb": 838.6,
+          "peak_mb": 1251.0
+        }
+      }
     }
   ]
 }

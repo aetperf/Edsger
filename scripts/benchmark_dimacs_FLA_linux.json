@@ -1,0 +1,191 @@
+{
+  "timestamp": "2026-12-05T16:01:53.120608",
+  "os": "linux",
+  "network": "FLA",
+  "system_info": {
+    "python_version": "3.14.2",
+    "platform": "Linux-5.15.0-204-generic-x86_64-with-glibc2.35",
+    "processor": "x86_64",
+    "cpu_model": "12th Gen Intel(R) Core(TM) i9-12900H",
+    "os_name": "Linux",
+    "conda_version": "conda 26.1.1",
+    "edsger_version": "0.4.1",
+    "edsger_location": "/tmp/claude-1000/s/097111749889/scratchpad/bench/venv/lib/python3.14/site-packages/edsger",
+    "networkit_version": "11.3",
+    "graph-tool_version": "3.9",
+    "graph-tool_python": "/home/francois/miniconda3/envs/py314/bin/python",
+    "scipy_version": "1.18.1",
+    "igraph_version": "1.0.0",
+    "rustworkx_version": "0.18.1",
+    "numpy_version": "2.5.5",
+    "pandas_version": "3.1.1",
+    "available_packages": [
+      "edsger",
+      "networkit",
+      "graph-tool",
+      "scipy",
+      "igraph",
+      "rustworkx",
+      "numpy",
+      "pandas"
+    ],
+    "failed_libraries": []
+  },
+  "benchmark_results": [
+    {
+      "library": "E",
+      "times": [
+        0.0386,
+        0.0391,
+        0.0389,
+        0.0387,
+        0.0388
+      ],
+      "min_time": 0.0386,
+      "avg_time": 0.03882,
+      "std_time": 0.0001720465053408528,
+      "total_duration": 0.8074281215667725,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 35.4,
+          "peak_mb": 37.8
+        },
+        "graph_data_mb": {
+          "indptr": 4.1,
+          "indices": 10.3,
+          "weights": 20.5
+        },
+        "run": {
+          "retained_mb": 8.2,
+          "peak_mb": 10.1
+        }
+      }
+    },
+    {
+      "library": "SciPy",
+      "times": [
+        0.0917,
+        0.0923,
+        0.092,
+        0.092,
+        0.0921
+      ],
+      "min_time": 0.0917,
+      "avg_time": 0.09202,
+      "std_time": 0.0001939071942966501,
+      "total_duration": 1.0713927745819092,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 35.1,
+          "peak_mb": 55.5
+        },
+        "run": {
+          "retained_mb": 8.6,
+          "peak_mb": 8.3
+        }
+      }
+    },
+    {
+      "library": "GT",
+      "times": [
+        0.1184,
+        0.1181,
+        0.118,
+        0.1197,
+        0.1183
+      ],
+      "min_time": 0.118,
+      "avg_time": 0.11849999999999998,
+      "std_time": 0.000616441400296899,
+      "total_duration": 1.4838840961456299,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 167.4,
+          "peak_mb": 167.3
+        },
+        "run": {
+          "retained_mb": 9.6,
+          "peak_mb": 25.7
+        }
+      }
+    },
+    {
+      "library": "NK",
+      "times": [
+        0.1429,
+        0.1384,
+        0.1377,
+        0.1386,
+        0.1392
+      ],
+      "min_time": 0.1377,
+      "avg_time": 0.13935999999999998,
+      "std_time": 0.0018336848147923375,
+      "total_duration": 3.2104761600494385,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 266.9,
+          "peak_mb": 365.0
+        },
+        "run": {
+          "retained_mb": 24.7,
+          "peak_mb": 37.4
+        }
+      }
+    },
+    {
+      "library": "IG",
+      "times": [
+        0.3271,
+        0.3304,
+        0.3282,
+        0.3304,
+        0.3272
+      ],
+      "min_time": 0.3271,
+      "avg_time": 0.32866,
+      "std_time": 0.0014718695594379426,
+      "total_duration": 3.370867967605591,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 201.5,
+          "peak_mb": 209.6
+        },
+        "run": {
+          "retained_mb": 41.1,
+          "peak_mb": 112.3
+        }
+      }
+    },
+    {
+      "library": "RX",
+      "times": [
+        0.2502,
+        0.2484,
+        0.2469,
+        0.2481,
+        0.2477
+      ],
+      "min_time": 0.2469,
+      "avg_time": 0.24826,
+      "std_time": 0.0010928860873851305,
+      "total_duration": 2.539334297180176,
+      "memory": {
+        "method": "VmHWM",
+        "graph": {
+          "retained_mb": 166.1,
+          "peak_mb": 292.7
+        },
+        "run": {
+          "retained_mb": 42.7,
+          "peak_mb": 94.7
+        }
+      }
+    }
+  ]
+}

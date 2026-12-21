@@ -2,10 +2,11 @@
 """
 Comprehensive benchmarking script for Dijkstra implementations with OS-specific output.
 
-Runs dijkstra_dimacs.py for Edsger, NetworKit, Graph-tool, and SciPy,
-then saves results to OS-specific JSON files for later comparison.
+Runs dijkstra_dimacs.py for Edsger, SciPy, graph-tool, NetworKit, igraph and
+rustworkx, then saves results to OS-specific JSON files for later comparison.
 """
 
+import importlib
 import json
 import os
 import platform
@@ -54,8 +55,12 @@ def get_cpu_model():
     return ""
 
 
-def get_system_info():
-    """Collect system and package version information."""
+def get_system_info(graph_tool_python=None):
+    """Collect system and package version information.
+
+    graph_tool_python: Python executable of the environment with graph-tool,
+    if it is not the current one.
+    """
     info = {}
 
     # Python version
@@ -78,7 +83,16 @@ def get_system_info():
         info["conda_version"] = "Not installed"
 
     # Package versions - check availability first
-    packages = ["edsger", "networkit", "graph-tool", "scipy", "numpy", "pandas"]
+    packages = [
+        "edsger",
+        "networkit",
+        "graph-tool",
+        "scipy",
+        "igraph",
+        "rustworkx",
+        "numpy",
+        "pandas",
+    ]
     available_packages = []
 
     for package in packages:
@@ -87,6 +101,9 @@ def get_system_info():
                 import edsger
 
                 info[f"{package}_version"] = getattr(edsger, "__version__", "dev")
+                # where Edsger is imported from: a wheel in site-packages, or
+                # a development build in the repository
+                info["edsger_location"] = os.path.dirname(edsger.__file__)
                 available_packages.append(package)
             elif package == "networkit":
                 import networkit as nk
@@ -97,11 +114,31 @@ def get_system_info():
                 # Graph-tool is not available on Windows
                 if platform.system() == "Windows":
                     info[f"{package}_version"] = "Not available on Windows"
+                elif graph_tool_python:
+                    # graph-tool is not on PyPI: it can be run with the Python
+                    # of another (conda) environment
+                    result = subprocess.run(
+                        [
+                            graph_tool_python,
+                            "-c",
+                            "import graph_tool; print(graph_tool.__version__)",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    info[f"{package}_version"] = result.stdout.strip()
+                    info["graph-tool_python"] = graph_tool_python
+                    available_packages.append(package)
                 else:
                     import graph_tool as gt
 
                     info[f"{package}_version"] = gt.__version__
                     available_packages.append(package)
+            elif package in ("igraph", "rustworkx"):
+                module = importlib.import_module(package)
+                info[f"{package}_version"] = module.__version__
+                available_packages.append(package)
             elif package == "scipy":
                 import scipy
 
@@ -158,39 +195,32 @@ def parse_memory(lines, name, memory):
             }
 
 
-def run_benchmark(library, repeat=5, data_dir=None, network_name="USA"):
-    """Run dijkstra_dimacs.py for a specific library."""
+def run_benchmark(
+    library,
+    repeat=5,
+    data_dir=None,
+    network_name="USA",
+    python=sys.executable,
+    timeout=600,
+):
+    """Run dijkstra_dimacs.py for a specific library, with the given Python
+    executable."""
     print(f"\n[BENCHMARK] Running {library} benchmark ({repeat} iterations)...")
 
     # Get the project root directory (parent of scripts)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(script_dir)
 
-    # For SciPy, we need to run Edsger with -c flag multiple times to get SciPy timing
-    # (SciPy only runs once per dijkstra_dimacs.py call when using -c)
-    if library == "SciPy":
-        cmd = [
-            sys.executable,
-            "dijkstra_dimacs.py",
-            "-n",
-            network_name,
-            "-l",
-            "E",  # Run Edsger but with -c to get SciPy comparison
-            "-r",
-            "1",  # Run only 1 iteration of Edsger per call
-            "-c",
-        ]
-    else:
-        cmd = [
-            sys.executable,
-            "dijkstra_dimacs.py",
-            "-n",
-            network_name,
-            "-l",
-            library,
-            "-r",
-            str(repeat),
-        ]
+    cmd = [
+        python,
+        "dijkstra_dimacs.py",
+        "-n",
+        network_name,
+        "-l",
+        "S" if library == "SciPy" else library,
+        "-r",
+        str(repeat),
+    ]
 
     # Add data directory argument if provided
     if data_dir:
@@ -209,74 +239,53 @@ def run_benchmark(library, repeat=5, data_dir=None, network_name="USA"):
         memory = {}
         total_start_time = time.time()
 
-        # For SciPy, we need to run the command multiple times since SciPy only runs once per call
-        iterations = repeat if library == "SciPy" else 1
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, env=env
+        )
 
-        for iteration in range(iterations):
-            if library == "SciPy":
-                print(f"[DEBUG] SciPy iteration {iteration + 1}/{iterations}")
+        print(f"[DEBUG] Return code: {result.returncode}")
+        print(f"[DEBUG] Stdout length: {len(result.stdout)}")
+        print(f"[DEBUG] Stderr length: {len(result.stderr)}")
 
-            result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=600, env=env
-            )
+        if result.returncode != 0:
+            print(f"[ERROR] {library} benchmark failed!")
+            print(f"[ERROR] stderr: {result.stderr}")
+            print(f"[DEBUG] stdout: {result.stdout}")
+            return None
 
-            print(f"[DEBUG] Return code: {result.returncode}")
-            if iteration == 0:  # Only print lengths for first iteration to avoid spam
-                print(f"[DEBUG] Stdout length: {len(result.stdout)}")
-                print(f"[DEBUG] Stderr length: {len(result.stderr)}")
+        # Parse output to extract timing information
+        # The output might be in stderr due to logging configuration
+        output_text = result.stdout + result.stderr
+        lines = output_text.strip().split("\n")
 
-            if result.returncode != 0:
-                print(f"[ERROR] {library} benchmark failed!")
-                print(f"[ERROR] stderr: {result.stderr}")
-                print(f"[DEBUG] stdout: {result.stdout}")
-                return None
+        # Map library codes to full names used in output
+        library_names = {
+            "E": "Edsger",
+            "NK": "NetworKit",
+            "GT": "graph-tool",
+            "SciPy": "SciPy",
+            "IG": "igraph",
+            "RX": "rustworkx",
+        }
 
-            # Parse output to extract timing information
-            # The output might be in stderr due to logging configuration
-            output_text = result.stdout + result.stderr
-            lines = output_text.strip().split("\n")
+        expected_name = library_names.get(library, library)
+        parse_memory(lines, expected_name, memory)
 
-            # Map library codes to full names used in output
-            library_names = {
-                "E": "Edsger",
-                "NK": "NetworKit",
-                "GT": "graph-tool",
-                "SciPy": "SciPy",
-            }
-
-            expected_name = library_names.get(library, library)
-            parse_memory(lines, expected_name, memory)
-
-            for line in lines:
-                if library == "SciPy":
-                    # For SciPy, look for the pattern from the check_result section
-                    # "SciPy Dijkstra - Elapsed time: 1.2345 s" (no trial number)
-                    if "SciPy Dijkstra - Elapsed time:" in line:
-                        parts = line.split("Elapsed time:")
-                        if len(parts) > 1:
-                            time_str = parts[1].strip().split()[0]
-                            try:
-                                elapsed_time = float(time_str)
-                                times.append(elapsed_time)
-                                break  # Only one SciPy timing per run
-                            except ValueError:
-                                continue
-                else:
-                    # For other libraries, look for the pattern with trial numbers
-                    # "Edsger Dijkstra 1/5 - Elapsed time:   2.5410 s"
-                    if (
-                        f"{expected_name} Dijkstra" in line
-                        and "Elapsed time:" in line
-                        and "/" in line
-                    ):
-                        parts = line.split("Elapsed time:")
-                        if len(parts) > 1:
-                            time_str = parts[1].strip().split()[0]
-                            try:
-                                elapsed_time = float(time_str)
-                                times.append(elapsed_time)
-                            except ValueError:
-                                continue
+        for line in lines:
+            # "Edsger Dijkstra 1/5 - Elapsed time:   2.5410 s"
+            if (
+                f"{expected_name} Dijkstra" in line
+                and "Elapsed time:" in line
+                and "/" in line
+            ):
+                parts = line.split("Elapsed time:")
+                if len(parts) > 1:
+                    time_str = parts[1].strip().split()[0]
+                    try:
+                        elapsed_time = float(time_str)
+                        times.append(elapsed_time)
+                    except ValueError:
+                        continue
 
         total_end_time = time.time()
 
@@ -397,6 +406,36 @@ def main():
         default=5,
     )
     parser.add_argument(
+        "-l",
+        "--libraries",
+        dest="libraries",
+        help="Libraries to benchmark, among E, SciPy, GT, NK, IG and RX, "
+        "separated by commas (default: all the installed ones)",
+        metavar="TXT",
+        type=str,
+        required=False,
+        default=None,
+    )
+    parser.add_argument(
+        "--graph-tool-python",
+        dest="graph_tool_python",
+        help="Python executable of the environment with graph-tool, if it is "
+        "not the current one (graph-tool is not on PyPI)",
+        metavar="TXT",
+        type=str,
+        required=False,
+        default=None,
+    )
+    parser.add_argument(
+        "--timeout",
+        dest="timeout",
+        help="Time limit of the runs of a library, in seconds (default: 1800)",
+        metavar="INT",
+        type=int,
+        required=False,
+        default=1800,
+    )
+    parser.add_argument(
         "--edsger-release",
         dest="edsger_release",
         help="Edsger release with the same code as the measured development "
@@ -427,7 +466,7 @@ def main():
 
     # Collect system information
     print("\n[INFO] Collecting system and package information...")
-    system_info = get_system_info()
+    system_info = get_system_info(args.graph_tool_python)
     if args.edsger_release:
         system_info["edsger_release"] = args.edsger_release
 
@@ -437,7 +476,14 @@ def main():
     print(f"[INFO] Conda: {system_info['conda_version']}")
 
     # Define libraries to benchmark based on what's available
-    all_libraries = ["E", "NK", "GT", "SciPy"]
+    all_libraries = ["E", "SciPy", "GT", "NK", "IG", "RX"]
+    if args.libraries:
+        selected = args.libraries.split(",")
+        unknown = [lib for lib in selected if lib not in all_libraries]
+        if unknown:
+            print(f"[ERROR] Unknown libraries: {', '.join(unknown)}")
+            sys.exit(1)
+        all_libraries = [lib for lib in all_libraries if lib in selected]
     libraries = []
 
     # Check which libraries are available
@@ -447,6 +493,8 @@ def main():
             "NK": "networkit",
             "GT": "graph-tool",
             "SciPy": "scipy",
+            "IG": "igraph",
+            "RX": "rustworkx",
         }[lib]
         if lib_name in system_info["available_packages"]:
             libraries.append(lib)
@@ -462,9 +510,17 @@ def main():
 
     # Run benchmarks
     results = []
+    failed = []
     for lib in libraries:
-        result = run_benchmark(lib, args.repeat, args.data_dir, args.network_name)
+        python = sys.executable
+        if lib == "GT" and args.graph_tool_python:
+            python = args.graph_tool_python
+        result = run_benchmark(
+            lib, args.repeat, args.data_dir, args.network_name, python, args.timeout
+        )
         results.append(result)
+        if result is None:
+            failed.append(lib)
 
         # Small delay between benchmarks to let system cool down
         if result:
@@ -486,8 +542,12 @@ def main():
         print(
             f"{result['library']:>10}: {result['min_time']:7.4f}s (min), {result['avg_time']:7.4f}s (avg) ± {result['std_time']:6.4f}s"
         )
+    if failed:
+        print(f"    failed: {', '.join(failed)}")
 
     # Save detailed results
+    # the libraries that could not be run, e.g. for lack of memory
+    system_info["failed_libraries"] = failed
     json_file = save_results_json(successful_results, system_info, args.network_name)
 
     print("\n" + "=" * 80)

@@ -74,7 +74,8 @@ parser.add_argument(
     "-l",
     "--library",
     dest="library_name",
-    help='library name, must be "E" (Edsger), "GT" (graph-tool), "NK" (NetworKit), "S" (SciPy)',
+    help='library name, must be "E" (Edsger), "GT" (graph-tool), "NK" (NetworKit), '
+    '"S" (SciPy), "IG" (igraph), "RX" (rustworkx)',
     metavar="TXT",
     type=str,
     required=False,
@@ -150,7 +151,7 @@ lib = args.library_name.upper()
 heap_length_ratio = args.heap_length_ratio
 
 # lib name check
-assert lib in ["E", "GT", "NK", "S"]
+assert lib in ["E", "GT", "NK", "S", "IG", "RX"]
 
 data_dir_found = os.path.exists(data_dir)
 if data_dir_found:
@@ -221,6 +222,10 @@ if lib == "E":
     # Edsger
     # ------
 
+    import edsger
+
+    logger.info(f"Edsger version : {edsger.__version__}")
+    logger.info(f"Edsger location : {os.path.dirname(edsger.__file__)}")
     logger.info("Edsger init")
     edges[["tail", "head"]] = edges[["tail", "head"]].astype(np.uint32)
     with measure() as graph_memory:
@@ -345,18 +350,29 @@ elif lib == "NK":
         data_dir, f"{reg}/USA-road-t.{reg}.gr.NetworkitBinary"
     )
 
+    def build_networkit_graph():
+        """NetworKit graph from the edges dataframe."""
+        graph = nk.Graph(
+            n=vertex_count, weighted=True, directed=True, edgesIndexed=False
+        )
+        for row in edges.itertuples():
+            graph.addEdge(row.tail, row.head, w=row.weight)
+        return graph
+
     with measure() as graph_memory:
         if os.path.exists(networkit_file_path):
             g = nk.graphio.readGraph(networkit_file_path, nk_file_format)
+            if g.numberOfNodes() != vertex_count:
+                # a file written by another version of NetworKit can be read
+                # as a graph without vertices: the file is left as it is
+                logger.warning(
+                    f"{networkit_file_path} read with {g.numberOfNodes()} vertices "
+                    f"instead of {vertex_count}: graph built from the edges"
+                )
+                g = build_networkit_graph()
 
         else:
-            g = nk.Graph(
-                n=vertex_count, weighted=True, directed=True, edgesIndexed=False
-            )
-
-            for row in edges.itertuples():
-                g.addEdge(row.tail, row.head, w=row.weight)
-
+            g = build_networkit_graph()
             nk.graphio.writeGraph(g, networkit_file_path, nk_file_format)
     log_memory("NetworKit", "graph", [graph_memory])
 
@@ -447,6 +463,133 @@ elif lib == "S":
     df = pd.DataFrame.from_records(results)
     logger.info(f"SciPy min elapsed time : {df.elapsed_time.min():8.4f} s")
     log_memory("SciPy", "run", run_memories)
+
+elif lib == "IG":
+    # igraph
+    # ------
+
+    logger.info("igraph init")
+
+    import igraph as ig
+
+    with measure() as graph_memory:
+        g = ig.Graph(n=int(vertex_count), directed=True)
+        # the edges are added by chunks: igraph needs about 170 bytes of
+        # temporary memory per added edge
+        chunk_size = 10_000_000
+        for chunk_start in range(0, edge_count, chunk_size):
+            chunk = edges.iloc[chunk_start : chunk_start + chunk_size]
+            g.add_edges(chunk[["tail", "head"]].values)
+        del chunk
+        g.es["weight"] = edges["weight"].values
+    log_memory("igraph", "graph", [graph_memory])
+
+    # SSSP
+
+    results = []
+    run_memories = []
+    logger.info("igraph run")
+    for i in range(repeat):
+        d = {}
+
+        with measure() as run_memory:
+            start = perf_counter()
+
+            distances = g.distances(
+                source=idx_from, weights="weight", mode="out", algorithm="dijkstra"
+            )
+
+            end = perf_counter()
+        run_memories.append(run_memory)
+        elapsed_time = end - start
+        logger.info(
+            f"igraph Dijkstra {i + 1}/{repeat} - Elapsed time: {elapsed_time:8.4f} s"
+        )
+
+        d = {
+            "library": "igraph",
+            "network": reg,
+            "trial": i,
+            "elapsed_time": elapsed_time,
+        }
+        results.append(d)
+
+    # the result is a list with one list of path lengths per source
+    dist_matrix = np.array(distances[0])
+    df = pd.DataFrame.from_records(results)
+    logger.info(f"igraph min elapsed time : {df.elapsed_time.min():8.4f} s")
+    log_memory("igraph", "run", run_memories)
+
+elif lib == "RX":
+    # rustworkx
+    # ---------
+
+    logger.info("rustworkx init")
+
+    import rustworkx as rx
+
+    with measure() as graph_memory:
+        g = rx.PyDiGraph()
+        g.add_nodes_from([None] * int(vertex_count))
+        # the edges are given as (tail, head, weight) tuples: by chunks, so
+        # that the tuples of the whole graph are not in memory at once
+        chunk_size = 1_000_000
+        for chunk_start in range(0, edge_count, chunk_size):
+            chunk = edges.iloc[chunk_start : chunk_start + chunk_size]
+            g.extend_from_weighted_edge_list(
+                list(
+                    zip(
+                        chunk["tail"].tolist(),
+                        chunk["head"].tolist(),
+                        chunk["weight"].tolist(),
+                        strict=True,
+                    )
+                )
+            )
+        del chunk
+    log_memory("rustworkx", "graph", [graph_memory])
+
+    # SSSP
+
+    results = []
+    run_memories = []
+    logger.info("rustworkx run")
+    for i in range(repeat):
+        d = {}
+
+        with measure() as run_memory:
+            start = perf_counter()
+
+            # the weight of an edge is a Python float: the cost function,
+            # called for each edge, is the float type itself
+            lengths = rx.dijkstra_shortest_path_lengths(g, idx_from, edge_cost_fn=float)
+
+            end = perf_counter()
+        run_memories.append(run_memory)
+        elapsed_time = end - start
+        logger.info(
+            f"rustworkx Dijkstra {i + 1}/{repeat} - Elapsed time: {elapsed_time:8.4f} s"
+        )
+
+        d = {
+            "library": "rustworkx",
+            "network": reg,
+            "trial": i,
+            "elapsed_time": elapsed_time,
+        }
+        results.append(d)
+
+    # the result maps the vertices reached from the source, itself excluded,
+    # to their path length
+    dist_matrix = np.full(int(vertex_count), np.inf)
+    dist_matrix[idx_from] = 0.0
+    reached = np.fromiter(lengths.keys(), dtype=np.int64, count=len(lengths))
+    dist_matrix[reached] = np.fromiter(
+        lengths.values(), dtype=np.float64, count=len(lengths)
+    )
+    df = pd.DataFrame.from_records(results)
+    logger.info(f"rustworkx min elapsed time : {df.elapsed_time.min():8.4f} s")
+    log_memory("rustworkx", "run", run_memories)
 
 
 if check_result and lib != "S":

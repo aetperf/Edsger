@@ -4,6 +4,10 @@ Plotting script that combines benchmark results from different operating systems
 
 Reads benchmark_dimacs_USA_*.json files and creates comparison plots showing
 performance across different libraries and operating systems.
+
+The results of the other networks (benchmark_dimacs_NY_linux.json, ...) are
+not plotted. --os restricts the figures to some operating systems, e.g. when
+the results of the others were measured with an older version.
 """
 
 import glob
@@ -11,9 +15,21 @@ import json
 import os
 import re
 import sys
+from argparse import ArgumentParser
 
 import matplotlib.pyplot as plt
 import numpy as np
+
+# Libraries, in the order of the figures
+LIBRARIES = ["E", "SciPy", "GT", "NK", "IG", "RX"]
+LIBRARY_NAMES = {
+    "E": "Edsger",
+    "SciPy": "SciPy",
+    "GT": "Graph-tool",
+    "NK": "NetworKit",
+    "IG": "igraph",
+    "RX": "rustworkx",
+}
 
 
 def clean_version(version_str):
@@ -86,12 +102,13 @@ def slowest_run(bench_result):
     return max(bench_result.get("times", [bench_result["min_time"]]))
 
 
-def load_benchmark_results():
-    """Load all available benchmark result files."""
+def load_benchmark_results(os_names=None):
+    """Load the benchmark result files of the USA network, one per operating
+    system: all of them, or those of the given operating systems."""
     results = {}
 
     # Find all benchmark JSON files
-    json_files = glob.glob("benchmark_dimacs_*_*.json")
+    json_files = sorted(glob.glob("benchmark_dimacs_USA_*.json"))
 
     if not json_files:
         print("[WARNING] No benchmark result files found!")
@@ -105,6 +122,9 @@ def load_benchmark_results():
             with open(json_file) as f:
                 data = json.load(f)
                 os_name = data["os"]
+                if os_names and os_name not in os_names:
+                    print(f"[INFO] Skipped {json_file} (OS: {os_name})")
+                    continue
                 results[os_name] = data
                 print(f"[INFO] Loaded results from {json_file} (OS: {os_name})")
         except Exception as e:
@@ -123,13 +143,8 @@ def create_comparison_plot(
         return
 
     # Prepare data structure
-    libraries = ["E", "NK", "GT", "SciPy"]
-    library_names = {
-        "E": "Edsger",
-        "NK": "NetworKit",
-        "GT": "Graph-tool",
-        "SciPy": "SciPy",
-    }
+    libraries = LIBRARIES
+    library_names = LIBRARY_NAMES
 
     # Colors for different OS
     os_colors = {
@@ -364,13 +379,8 @@ MEMORY_BARS = [
 def create_memory_plot(all_results, output_file="dijkstra_memory_comparison.png"):
     """Memory of the graph and of a Dijkstra run, per library: one panel per
     system with memory measurements."""
-    libraries = ["E", "NK", "GT", "SciPy"]
-    library_names = {
-        "E": "Edsger",
-        "NK": "NetworKit",
-        "GT": "Graph-tool",
-        "SciPy": "SciPy",
-    }
+    libraries = LIBRARIES
+    library_names = LIBRARY_NAMES
     systems = {}
     for os_name, results in sorted(all_results.items()):
         by_library = {
@@ -511,7 +521,14 @@ def create_single_os_plot(results, os_name, output_file=None):
     fig, ax = plt.subplots(1, 1, figsize=(10, 6))
 
     # Colors
-    colors = {"E": "#4477AA", "NK": "#EE6677", "GT": "#228833", "SciPy": "#CCBB44"}
+    colors = {
+        "E": "#4477AA",
+        "NK": "#EE6677",
+        "GT": "#228833",
+        "SciPy": "#CCBB44",
+        "IG": "#66CCEE",
+        "RX": "#AA3377",
+    }
 
     # Library names with versions
     library_names = {
@@ -519,6 +536,8 @@ def create_single_os_plot(results, os_name, output_file=None):
         "NK": f"NetworKit {system_info.get('networkit_version', '?')}",
         "GT": f"Graph-tool {clean_version(system_info.get('graph-tool_version', '?'))}",
         "SciPy": f"SciPy {system_info.get('scipy_version', '?')}",
+        "IG": f"igraph {system_info.get('igraph_version', '?')}",
+        "RX": f"rustworkx {system_info.get('rustworkx_version', '?')}",
     }
 
     bar_colors = [colors.get(lib, "#808080") for lib in libraries]
@@ -613,12 +632,26 @@ def create_single_os_plot(results, os_name, output_file=None):
 
 def main():
     """Main function to create comparison plots."""
+    parser = ArgumentParser(description="Plots of the Dijkstra benchmark results")
+    parser.add_argument(
+        "--os",
+        dest="os_names",
+        help="Operating systems to plot, separated by commas, among linux, "
+        "windows and darwin (default: all those with a results file)",
+        metavar="TXT",
+        type=str,
+        required=False,
+        default=None,
+    )
+    args = parser.parse_args()
+    os_names = args.os_names.lower().split(",") if args.os_names else None
+
     print("=" * 80)
     print("BENCHMARK COMPARISON PLOTTER")
     print("=" * 80)
 
     # Load all available benchmark results
-    all_results = load_benchmark_results()
+    all_results = load_benchmark_results(os_names)
 
     if not all_results:
         print("\n[ERROR] No benchmark results found!")
