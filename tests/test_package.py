@@ -53,7 +53,7 @@ def edges():
 
 def test_repr(edges):
     assert repr(edsger.Dijkstra(edges)) == (
-        "Dijkstra(n_vertices=3, n_edges=3, permute=False, orientation='out', lazy=True)"
+        "Dijkstra(n_vertices=3, n_edges=3, permute=False, orientation='out', lazy=False)"
     )
     assert repr(edsger.BFS(edges, orientation="in", permute=True)) == (
         "BFS(n_vertices=3, n_edges=3, permute=True, orientation='in')"
