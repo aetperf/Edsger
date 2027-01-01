@@ -1,0 +1,234 @@
+/* Tests of the C core, without Python: see the Makefile of core/. */
+
+#include <float.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "edsger.h"
+
+static int failures = 0;
+
+#define CHECK(condition)                                               \
+    do {                                                               \
+        if (!(condition)) {                                            \
+            printf("%s:%d: failed: %s\n", __FILE__, __LINE__, #condition); \
+            failures++;                                                \
+        }                                                              \
+    } while (0)
+
+typedef int (*dijkstra_fn)(const edsger_graph*, uint32_t, const uint32_t*,
+                           size_t, size_t, double*, uint32_t*);
+
+#define NONE UINT32_MAX
+
+/* 0 -> 1 (4), 0 -> 2 (1), 2 -> 1 (2), 1 -> 3 (5), and 4 alone */
+static const uint32_t INDPTR[] = {0, 2, 3, 4, 4, 4};
+static const uint32_t INDICES[] = {1, 2, 3, 1};
+static const double WEIGHTS[] = {4.0, 1.0, 5.0, 2.0};
+static const edsger_graph SMALL = {5, 4, INDPTR, INDICES, WEIGHTS};
+
+static void test_small_graph(dijkstra_fn dijkstra) {
+    const double expected[] = {0.0, 3.0, 1.0, 8.0, DBL_MAX};
+    const uint32_t expected_pred[] = {NONE, 2, 0, 1, NONE};
+    double dist[5];
+    uint32_t pred[5] = {NONE, NONE, NONE, NONE, NONE};
+
+    CHECK(dijkstra(&SMALL, 0, NULL, 0, 5, dist, pred) == EDSGER_OK);
+    CHECK(memcmp(dist, expected, sizeof(dist)) == 0);
+    CHECK(memcmp(pred, expected_pred, sizeof(pred)) == 0);
+    /* without the predecessors, and from a vertex without edge */
+    CHECK(dijkstra(&SMALL, 0, NULL, 0, 0, dist, NULL) == EDSGER_OK);
+    CHECK(memcmp(dist, expected, sizeof(dist)) == 0);
+    CHECK(dijkstra(&SMALL, 4, NULL, 0, 1, dist, NULL) == EDSGER_OK);
+    CHECK(dist[4] == 0.0 && dist[0] == DBL_MAX);
+}
+
+static void test_targets(dijkstra_fn dijkstra) {
+    const uint32_t targets[] = {1, 2, 1}; /* with a duplicate */
+    const uint32_t unreachable[] = {4};
+    double dist[5];
+
+    CHECK(dijkstra(&SMALL, 0, targets, 3, 5, dist, NULL) == EDSGER_OK);
+    CHECK(dist[1] == 3.0 && dist[2] == 1.0);
+    CHECK(dist[3] == DBL_MAX); /* the search has stopped before */
+    CHECK(dijkstra(&SMALL, 0, unreachable, 1, 5, dist, NULL) == EDSGER_OK);
+    CHECK(dist[4] == DBL_MAX && dist[3] == 8.0);
+}
+
+static void test_no_edge(dijkstra_fn dijkstra) {
+    const uint32_t indptr[] = {0, 0};
+    const edsger_graph g = {1, 0, indptr, NULL, NULL};
+    double dist[1];
+
+    CHECK(edsger_check_graph(&g, 1) == EDSGER_OK);
+    CHECK(dijkstra(&g, 0, NULL, 0, 1, dist, NULL) == EDSGER_OK);
+    CHECK(dist[0] == 0.0);
+}
+
+static uint32_t next_random(uint32_t* state) {
+    *state = *state * 1664525u + 1013904223u;
+    return *state >> 8;
+}
+
+/* Against Bellman-Ford, on random graphs. The heap starts with a capacity of 1
+   and grows, past the 2 MB from which the large pages are used. */
+static void test_random_graph(dijkstra_fn dijkstra, uint32_t n, uint32_t degree) {
+    uint32_t m = n * degree, i, k, state = n;
+    uint32_t* indptr = malloc((n + 1) * sizeof(uint32_t));
+    uint32_t* indices = malloc(m * sizeof(uint32_t));
+    double* weights = malloc(m * sizeof(double));
+    double* dist = malloc(n * sizeof(double));
+    double* expected = malloc(n * sizeof(double));
+    uint32_t* pred = malloc(n * sizeof(uint32_t));
+    edsger_graph g;
+    int changed = 1;
+
+    if (!indptr || !indices || !weights || !dist || !expected || !pred) {
+        printf("out of memory\n");
+        exit(1);
+    }
+    for (i = 0; i <= n; i++) {
+        indptr[i] = i * degree;
+    }
+    for (k = 0; k < m; k++) {
+        indices[k] = next_random(&state) % n;
+        weights[k] = next_random(&state) % 1000;
+    }
+    g.vertex_count = n;
+    g.edge_count = m;
+    g.indptr = indptr;
+    g.indices = indices;
+    g.weights = weights;
+    for (i = 0; i < n; i++) {
+        expected[i] = DBL_MAX;
+        pred[i] = NONE;
+    }
+    expected[0] = 0.0;
+    while (changed) {
+        changed = 0;
+        for (i = 0; i < n; i++) {
+            for (k = indptr[i]; expected[i] < DBL_MAX && k < indptr[i + 1]; k++) {
+                if (expected[i] + weights[k] < expected[indices[k]]) {
+                    expected[indices[k]] = expected[i] + weights[k];
+                    changed = 1;
+                }
+            }
+        }
+    }
+
+    CHECK(edsger_check_graph(&g, 1) == EDSGER_OK);
+    CHECK(dijkstra(&g, 0, NULL, 0, 1, dist, pred) == EDSGER_OK);
+    CHECK(memcmp(dist, expected, n * sizeof(double)) == 0);
+    for (i = 1; i < n; i++) {
+        CHECK((pred[i] == NONE) == (dist[i] == DBL_MAX));
+        CHECK(pred[i] == NONE || dist[pred[i]] <= dist[i]);
+    }
+    free(indptr);
+    free(indices);
+    free(weights);
+    free(dist);
+    free(expected);
+    free(pred);
+}
+
+static void test_errors(dijkstra_fn dijkstra) {
+    const double negative[] = {4.0, 1.0, 5.0, -2.0};
+    const uint32_t outside[] = {1, 5};
+    edsger_graph g = SMALL;
+    double dist[5];
+
+    CHECK(dijkstra(NULL, 0, NULL, 0, 5, dist, NULL) == EDSGER_ERROR_ARGUMENT);
+    CHECK(dijkstra(&g, 5, NULL, 0, 5, dist, NULL) == EDSGER_ERROR_ARGUMENT);
+    CHECK(dijkstra(&g, 0, NULL, 0, 5, NULL, NULL) == EDSGER_ERROR_ARGUMENT);
+    CHECK(dijkstra(&g, 0, NULL, 1, 5, dist, NULL) == EDSGER_ERROR_ARGUMENT);
+    CHECK(dijkstra(&g, 0, outside, 2, 5, dist, NULL) == EDSGER_ERROR_ARGUMENT);
+    CHECK(dijkstra(&g, 0, NULL, 0, SIZE_MAX / 8, dist, NULL) ==
+          EDSGER_ERROR_MEMORY);
+    g.weights = negative;
+    CHECK(dijkstra(&g, 0, NULL, 0, 5, dist, NULL) ==
+          EDSGER_ERROR_NEGATIVE_WEIGHT);
+    g.weights = NULL;
+    CHECK(dijkstra(&g, 0, NULL, 0, 5, dist, NULL) == EDSGER_ERROR_ARGUMENT);
+    g = SMALL;
+    g.edge_count = 3;
+    CHECK(dijkstra(&g, 0, NULL, 0, 5, dist, NULL) == EDSGER_ERROR_ARGUMENT);
+}
+
+static int check_with(const uint32_t* indptr, const uint32_t* indices,
+                      const double* weights, int nonnegative) {
+    edsger_graph g = {2, 2, NULL, NULL, NULL};
+    g.indptr = indptr;
+    g.indices = indices;
+    g.weights = weights;
+    return edsger_check_graph(&g, nonnegative);
+}
+
+static void test_check_graph(void) {
+    const uint32_t indptr[] = {0, 1, 2};
+    const uint32_t start[] = {1, 1, 2};
+    const uint32_t end[] = {0, 1, 1};
+    const uint32_t order[] = {0, 3, 2};
+    const uint32_t indices[] = {1, 0};
+    const uint32_t outside[] = {1, 2};
+    const double valid[] = {0.0, INFINITY};
+    const double negative[] = {1.0, -1e-300};
+    const double negative_zero[] = {-0.0, 1.0};
+    double nan_weight[] = {1.0, 0.0};
+    const uint64_t nan_bits[] = {UINT64_C(0x7ff8000000000000),
+                                 UINT64_C(0xfff0000000000001)};
+    const edsger_graph empty = {0, 0, indptr, NULL, NULL};
+    int i;
+
+    CHECK(edsger_check_graph(&SMALL, 1) == EDSGER_OK);
+    CHECK(edsger_check_graph(NULL, 1) == EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_check_graph(&empty, 1) == EDSGER_ERROR_ARGUMENT);
+    CHECK(check_with(indptr, NULL, NULL, 1) == EDSGER_ERROR_ARGUMENT);
+    CHECK(check_with(indptr, indices, NULL, 1) == EDSGER_OK);
+    CHECK(check_with(indptr, indices, valid, 1) == EDSGER_OK);
+    CHECK(check_with(start, indices, valid, 1) == EDSGER_ERROR_POINTER_BOUNDS);
+    CHECK(check_with(end, indices, valid, 1) == EDSGER_ERROR_POINTER_BOUNDS);
+    CHECK(check_with(order, indices, valid, 1) == EDSGER_ERROR_POINTER_ORDER);
+    CHECK(check_with(indptr, outside, valid, 1) == EDSGER_ERROR_INDEX);
+    CHECK(check_with(indptr, indices, negative, 1) ==
+          EDSGER_ERROR_NEGATIVE_WEIGHT);
+    CHECK(check_with(indptr, indices, negative, 0) == EDSGER_OK);
+    CHECK(check_with(indptr, indices, negative_zero, 1) == EDSGER_OK);
+    for (i = 0; i < 2; i++) {
+        memcpy(&nan_weight[1], &nan_bits[i], sizeof(double));
+        CHECK(check_with(indptr, indices, nan_weight, 1) ==
+              EDSGER_ERROR_NAN_WEIGHT);
+        CHECK(check_with(indptr, indices, nan_weight, 0) ==
+              EDSGER_ERROR_NAN_WEIGHT);
+    }
+}
+
+static void test_status_message(void) {
+    int status;
+    for (status = EDSGER_ERROR_NAN_WEIGHT; status <= EDSGER_OK; status++) {
+        CHECK(strcmp(edsger_status_message(status), "unknown status") != 0);
+    }
+    CHECK(strcmp(edsger_status_message(1), "unknown status") == 0);
+}
+
+int main(void) {
+    const dijkstra_fn variants[] = {edsger_dijkstra, edsger_dijkstra_deckey};
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        test_small_graph(variants[i]);
+        test_targets(variants[i]);
+        test_no_edge(variants[i]);
+        test_random_graph(variants[i], 50, 3);
+        test_random_graph(variants[i], 1000, 10);
+        test_random_graph(variants[i], 400000, 4);
+        test_errors(variants[i]);
+    }
+    test_check_graph();
+    test_status_message();
+    if (failures == 0) {
+        printf("all the tests of the C core pass\n");
+    }
+    return failures != 0;
+}

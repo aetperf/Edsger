@@ -1,5 +1,6 @@
 """setup python file for edsger."""
 
+import glob
 import os
 import platform
 import sys
@@ -248,6 +249,16 @@ MODULES = [
 # -ffinite-math-only, the compiler may assume that x != x is always false
 NO_FINITE_MATH_MODULES = {"astar", "power_iteration"}
 
+# The C core, without Python. Each C file is compiled into a single module, so
+# that parallel builds do not write the same object file
+CORE_SOURCES = {
+    "commons": ["core/src/graph.c"],
+    "dijkstra": ["core/src/dijkstra_deckey.c"],
+    "dijkstra_nodec": ["core/src/dijkstra.c"],
+}
+CORE_INCLUDE_DIRS = ["core/include", "core/src"]
+CORE_HEADERS = sorted(glob.glob("core/include/*.h") + glob.glob("core/src/*.h"))
+
 # The macro of the line tracing of the Cython code, for the coverage
 trace_macros = [("CYTHON_TRACE_NOGIL", "1")] if is_coverage_build() else []
 
@@ -265,7 +276,9 @@ def make_extension(name):
         compile_args += no_finite_math_only
     return Extension(
         f"edsger.{name}",
-        [f"src/edsger/{name}.pyx"],
+        [f"src/edsger/{name}.pyx", *CORE_SOURCES.get(name, [])],
+        include_dirs=CORE_INCLUDE_DIRS,
+        depends=CORE_HEADERS,
         extra_compile_args=compile_args,
         extra_link_args=extra_link_args,
         define_macros=(define_macros_with_thp if thp else define_macros) + trace_macros,

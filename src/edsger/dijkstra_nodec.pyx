@@ -13,8 +13,8 @@ This implementation uses a priority queue without decrease-key operation
 inserted into the heap with the better value. Stale entries (whose key is
 larger than the path length of their vertex) are skipped during extraction.
 
-The code is in dijkstra_core.pxi, shared with dijkstra.pyx, and is compiled
-here with LAZY = 1.
+The algorithm is in the C core (core/src/dijkstra.c), the Python functions in
+dijkstra_core.pxi, shared with dijkstra.pyx.
 
 cpdef functions:
 
@@ -45,7 +45,6 @@ cpdef functions:
 """
 
 # priority queue without decrease-key: stale entries are skipped
-cdef enum:
-    LAZY = 1
+from edsger.core cimport edsger_dijkstra as _dijkstra
 
 include "dijkstra_core.pxi"

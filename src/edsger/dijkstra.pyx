@@ -8,8 +8,8 @@
 """
 An implementation of Dijkstra's algorithm, with decrease-key operation.
 
-The code is in dijkstra_core.pxi, shared with dijkstra_nodec.pyx, and is
-compiled here with LAZY = 0.
+The algorithm is in the C core (core/src/dijkstra_deckey.c), the Python
+functions in dijkstra_core.pxi, shared with dijkstra_nodec.pyx.
 
 cpdef functions:
 
@@ -40,7 +40,6 @@ cpdef functions:
 """
 
 # priority queue with decrease-key
-cdef enum:
-    LAZY = 0
+from edsger.core cimport edsger_dijkstra_deckey as _dijkstra
 
 include "dijkstra_core.pxi"

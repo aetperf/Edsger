@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Code Quality
+- Dijkstra's algorithm, the priority queue and the checks of `validate_graph` are in a C99 library without any dependency, in `core`, called by the Cython modules. Same results to the last bit. It is meant to be used from other languages as well. It has its own tests, run with the address and undefined behavior sanitizers
+
 ## Version 1.0.0 (2027-01-01)
 
 First stable version: the public API does not break before version 2.0. What is public is described in the new "Stability" page of the documentation. No algorithm changes.
