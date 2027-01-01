@@ -107,11 +107,11 @@ The 120 passengers are split between the lines according to their frequencies an
 
 ## Performance
 
-Dijkstra's algorithm takes 1.1 seconds on the USA road network of the [9th DIMACS implementation challenge](https://archive.dimacs.rutgers.edu/Workshops/Challenge9/), which has 23.9 million vertices and 57.7 million edges.
+On nine graphs (road, transit, grid, random, social and web), Dijkstra's algorithm is 1.6 to 2.9 times as fast in Edsger as in the next fastest library among SciPy, graph-tool, NetworKit, igraph and rustworkx. It takes 1.1 seconds on the USA road network, which has 23.9 million vertices and 57.7 million edges.
 
-<img src="https://raw.githubusercontent.com/aetperf/edsger/release/docs/source/assets/dijkstra_benchmark_comparison.png" alt="Run time of Dijkstra's algorithm on the USA road network, for Edsger, SciPy, graph-tool, NetworKit, igraph and rustworkx" width="700">
+<img src="https://raw.githubusercontent.com/aetperf/edsger/release/docs/source/assets/benchmark_suite.png" alt="Run time of the fastest library other than Edsger, divided by that of Edsger, on each graph" width="700">
 
-Single-source shortest paths from one vertex of the USA road network, best of 5 runs on Linux, with the Edsger wheel from PyPI. The method, the versions and two smaller networks are given in the [benchmarks](https://edsger.readthedocs.io/en/latest/benchmarks.html) page.
+Single-source shortest paths on one core, on Linux, with the Edsger wheel from PyPI. The timings of each library and the method are given in the [benchmarks](https://edsger.readthedocs.io/en/latest/benchmarks.html) page.
 
 ## AI coding assistants
 

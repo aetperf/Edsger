@@ -1,65 +1,74 @@
 # Benchmarks
 
-Dijkstra's algorithm is timed on three road networks of the [9th DIMACS implementation challenge](https://archive.dimacs.rutgers.edu/Workshops/Challenge9/), with the travel time as edge weight. Edsger is compared with [SciPy](https://scipy.org/), [graph-tool](https://graph-tool.skewed.de/), [NetworKit](https://networkit.github.io/), [rustworkx](https://www.rustworkx.org/) and [igraph](https://python.igraph.org/).
+Dijkstra's algorithm is timed on nine graphs of different kinds, with Edsger, [SciPy](https://scipy.org/), [graph-tool](https://graph-tool.skewed.de/), [NetworKit](https://networkit.github.io/), [igraph](https://python.igraph.org/) and [rustworkx](https://www.rustworkx.org/). The Dijkstra code of Edsger was optimized on a road network, so the other graphs tell whether the gain holds elsewhere.
 
-| Network | Vertices | Edges |
-|---|---:|---:|
-| New York City (NY) | 264,346 | 730,100 |
-| Florida (FLA) | 1,070,376 | 2,687,902 |
-| USA | 23,947,347 | 57,708,624 |
+| Graph | Kind | Weights |
+|---|---|---|
+| `road-NY`, `road-USA` | road networks of the [9th DIMACS challenge](https://archive.dimacs.rutgers.edu/Workshops/Challenge9/) | travel time |
+| `transit-MBTA` | transit network of Boston, built from a [GTFS feed](https://www.mbta.com/developers/gtfs) | travel time, many of them zero |
+| `grid` | square grid, 1024 x 1024 | drawn |
+| `random` | uniform random graph, average degree 8 | drawn |
+| `rmat` | R-MAT graph with the Graph500 parameters: a few vertices have a very large degree | drawn |
+| `social-pokec` | social network, from [SNAP](https://snap.stanford.edu/data/soc-Pokec.html) | drawn |
+| `web-BerkStan` | links between web pages, from [SNAP](https://snap.stanford.edu/data/web-BerkStan.html) | drawn |
+| `social-datagen` | synthetic social network, from [LDBC Graphalytics](https://ldbcouncil.org/benchmarks/graphalytics/datasets) | supplied |
 
-## Method
-
-Each library computes the shortest path lengths from vertex 1000 to all the vertices, without storing the paths. Only this computation is timed: loading the network and building the graph of each library are left out. The reported time is the smallest of 5 runs. On the NY network, the path lengths of each library were checked against those of SciPy.
-
-| Library | Call |
-|---|---|
-| Edsger | `Dijkstra(edges).run(vertex_idx=1000)` |
-| SciPy | `scipy.sparse.csgraph.dijkstra(csgraph=graph_csr, directed=True, indices=1000, return_predecessors=False)` |
-| graph-tool | `shortest_distance(g, source=g.vertex(1000), weights=g.ep.t, negative_weights=False, directed=True)` |
-| NetworKit | `nk.distance.Dijkstra(g, 1000, storePaths=False, storeNodesSortedByDistance=False).run()` |
-| rustworkx | `rx.dijkstra_shortest_path_lengths(g, 1000, edge_cost_fn=float)` |
-| igraph | `g.distances(source=1000, weights="weight", mode="out", algorithm="dijkstra")` |
-
-Edsger is the wheel published on PyPI, installed with `pip install edsger==0.4.1`, and not a build of the repository. The other libraries are also the published binaries: wheels from PyPI, and the conda-forge package for graph-tool, which is not on PyPI.
-
-The process is pinned to one performance core of the processor, so each library runs on one thread.
-
-rustworkx calls a Python function for each edge to get its weight: here it is the `float` type, the weights being stored as Python floats. igraph returns the path lengths as a Python list.
+The graphs without weights are run with two kinds of drawn weights: `real`, uniform in (0, 1], and `int`, integers from 1 to 10, with which many paths have the same length.
 
 ## Results
 
-```{image} assets/dijkstra_benchmark_comparison.png
-:alt: Run time of Dijkstra's algorithm on the USA road network, for Edsger, SciPy, graph-tool, NetworKit, igraph and rustworkx
+```{image} assets/benchmark_suite.png
+:alt: Run time of the fastest library other than Edsger, divided by that of Edsger, on each graph
 :width: 700px
 ```
 
-In the figure, a bar is the best of the 5 runs on the USA network and its whisker goes up to the slowest one. The table gives the best run times, measured on 2026-12-05. The last column is the run time on the USA network divided by that of Edsger.
+Edsger is the fastest on the 14 cases. Its lead depends on the graph: the next library takes from 1.6 times (`rmat-real`) to 2.9 times (`road-USA`) as long. It is smaller on the R-MAT and social graphs than on the road networks and the grid, and smaller with real weights than with small integers.
 
-| Library | Version | NY (ms) | FLA (ms) | USA (s) | USA, ratio |
-|---|---|---:|---:|---:|---:|
-| Edsger | 0.4.1 | 10.1 | 38.6 | 1.14 | 1.0 |
-| SciPy | 1.18.1 | 25.2 | 91.7 | 3.07 | 2.7 |
-| graph-tool | 3.9 | 30.2 | 118.0 | 5.07 | 4.5 |
-| NetworKit | 11.3 | 38.2 | 137.7 | 5.28 | 4.6 |
-| rustworkx | 0.18.1 | 62.5 | 246.9 | 8.37 | 7.4 |
-| igraph | 1.0.0 | 82.8 | 327.1 | 11.99 | 10.5 |
+| Graph | Vertices | Edges | Edsger | SciPy | graph-tool | NetworKit | igraph | rustworkx |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| road-NY | 264,346 | 730,100 | **9.19 ms** | 23.6 ms | 24.3 ms | 35.2 ms | 68.7 ms | 55 ms |
+| road-USA | 23,947,347 | 57,708,624 | **1.09 s** | 3.14 s | 4.33 s | 5.77 s | 12.61 s | 8.41 s |
+| transit-MBTA | 30,773 | 68,789 | **1.19 ms** | 2.41 ms | 2.25 ms | 2.51 ms | 6.11 ms | 4.4 ms |
+| grid-real | 1,048,576 | 4,190,208 | **51.4 ms** | 135 ms | 126 ms | 169 ms | 514 ms | 330 ms |
+| grid-int | 1,048,576 | 4,190,208 | **45.4 ms** | 137 ms | 114 ms | 160 ms | 509 ms | 315 ms |
+| random-real | 1,048,576 | 8,388,575 | **249 ms** | 538 ms | 574 ms | 657 ms | 1.29 s | 1.13 s |
+| random-int | 1,048,576 | 8,388,575 | **155 ms** | 391 ms | 428 ms | 541 ms | 1.24 s | 956 ms |
+| rmat-real | 646,044 | 16,086,165 | **168 ms** | 303 ms | 274 ms | 349 ms | 879 ms | 903 ms |
+| rmat-int | 646,044 | 16,086,165 | **94.6 ms** | 218 ms | 204 ms | 289 ms | 836 ms | 785 ms |
+| social-pokec-real | 1,632,803 | 30,622,564 | **599 ms** | 1.04 s | 1.07 s | 1.24 s | 2.48 s | 2.59 s |
+| social-pokec-int | 1,632,803 | 30,622,564 | **331 ms** | 731 ms | 728 ms | 1.02 s | 2.32 s | 2.18 s |
+| web-BerkStan-real | 685,230 | 7,600,595 | **43.5 ms** | 110 ms | 125 ms | 164 ms | 454 ms | 250 ms |
+| web-BerkStan-int | 685,230 | 7,600,595 | **33.9 ms** | 93.6 ms | 91 ms | 124 ms | 411 ms | 213 ms |
+| social-datagen | 633,432 | 68,371,494 | **219 ms** | 400 ms | 466 ms | 530 ms | 2.45 s | 2.22 s |
+| Ratio to Edsger, geometric mean | | | 1.00 | 2.31 | 2.41 | 3.08 | 8.04 | 6.18 |
 
-| | |
-|---|---|
-| CPU | Intel Core i9-12900H (laptop) |
-| System | Linux 5.15, glibc 2.35 |
-| Python | 3.14.2 |
-| NumPy, pandas | 2.5.5, 3.1.1 |
-| Edsger build | PyPI wheel (`manylinux`, baseline x86-64) |
+The fastest library is in bold. Measured on 2027-01-01. In the geometric mean, a graph with two kinds of weights counts once.
 
-The timings of a laptop vary with its temperature: the runs of the small networks were made on a cool processor, and three series of runs of Edsger, SciPy, graph-tool and NetworKit on the USA network were within 2% of each other.
+## Method
 
-These timings are from Linux. The Windows timings of the previous versions of this page were measured with a build from source, and are not shown until they are measured again with the wheel.
+- Only released binaries are used: the PyPI wheels, `edsger==0.4.1` included, and the conda-forge package of graph-tool, which is not on PyPI.
+- All the libraries are given the same edges: contiguous vertex indices, no self-loop, no parallel edge, sorted by tail and head.
+- Each library computes the path lengths from one source to all the vertices, without storing the paths. There are three sources per graph, drawn at random with a fixed seed among the vertices that reach at least a quarter of the graph. The time is the mean over the sources of the best of 3 runs.
+- Only this computation is timed: not the graph build, nor the conversion of the result to a NumPy array.
+- The path lengths of all the runs were checked against those of SciPy. Those of SciPy were checked against the reference results of LDBC on `social-datagen`, from one source.
+- The process is pinned to one performance core, so each library runs on one thread. The libraries are run one at a time, and a run is made again if other processes used more than 1.5 cores.
+
+| Library | Version | Call |
+|---|---|---|
+| Edsger | 0.4.1 | `Dijkstra(edges).run(vertex_idx=s)` |
+| SciPy | 1.18.1 | `scipy.sparse.csgraph.dijkstra(graph, directed=True, indices=s, return_predecessors=False)` |
+| graph-tool | 4.8 | `shortest_distance(g, source=g.vertex(s), weights=w, negative_weights=False, directed=True)` |
+| NetworKit | 11.3 | `nk.distance.Dijkstra(g, s, storePaths=False, storeNodesSortedByDistance=False).run()` |
+| igraph | 1.0.0 | `g.distances(source=s, weights="weight", mode="out", algorithm="dijkstra")` |
+| rustworkx | 0.18.1 | `rx.dijkstra_shortest_path_lengths(g, s, edge_cost_fn=float)` |
+
+rustworkx calls a Python function for each edge to get its weight: here it is the `float` type, the weights being stored as Python floats. igraph returns the path lengths as a Python list.
+
+The computer is a laptop with an Intel Core i9-12900H, on Linux 5.15, with Python 3.14. Its timings vary with its temperature: the runs from one source are mostly within a few percent of each other, and up to 23% apart for Edsger on `road-USA`. The timings are from Linux only.
 
 ## Memory
 
-The memory is measured on the USA network, as the increase of the resident memory of the process over the loaded edge list: the memory kept by the graph once built, the peak during its build, and the peak during a Dijkstra run, the result included. The peaks are exact: the peak resident memory of the process is reset before each phase. Measured on 2026-12-05, in the same runs as the timings.
+The memory is measured on the USA network, as the increase of the resident memory of the process over the loaded edge list: the memory kept by the graph once built, the peak during its build, and the peak during a Dijkstra run, the result included. The peaks are exact: the peak resident memory of the process is reset before each phase. Measured on 2026-12-05, with Edsger 0.4.1, SciPy 1.18.1, graph-tool 3.9, NetworKit 11.3, rustworkx 0.18.1 and igraph 1.0.0.
 
 ```{image} assets/dijkstra_memory_comparison.png
 :alt: Memory of the graph and of a Dijkstra run on the USA road network, for Edsger, SciPy, graph-tool, NetworKit, igraph and rustworkx
@@ -92,17 +101,8 @@ On Linux, the compiler has a visible effect on the Dijkstra code. The following 
 
 The Linux wheels on PyPI are built as in the last row. The path lengths are bit-identical in the four cases.
 
-## Running the benchmark
+## Running the benchmarks
 
-The scripts are in the [`scripts`](https://github.com/aetperf/Edsger/tree/release/scripts) directory of the repository, with the pinned versions of the packages in `requirements_linux.txt` and `requirements_windows.txt`.
+The suite is in [`scripts/benchmark_suite`](https://github.com/aetperf/Edsger/tree/release/scripts/benchmark_suite), with the pinned versions of the libraries and the instructions. It downloads the graphs, except the DIMACS networks: their download and their conversion to Parquet files are described in a [blog post](https://architecture-performance.fr/en/blog/download-some-benchmark-road-networks-for-shortest-paths-algorithms).
 
-```bash
-cd scripts
-pip install -r requirements_linux.txt
-taskset -c 2 python benchmark_comparison_os.py -d /path/to/DIMACS_road_networks -n USA -r 5
-python plot_benchmark_comparison.py --os linux
-```
-
-The first script reads the network from the Parquet file `USA/USA-road-t.USA.gr.parquet` of the data directory, runs the libraries that are installed and writes the timings to a JSON file. The second one draws the figure from the JSON files that it finds. When Edsger was measured from a development build, its recorded version (`edsger_version`, such as `0.1.7.post1.dev22+g00f6618d5`) is not a release: the `edsger_release` field of `system_info` gives the release with the same code, which is the version shown in the figure.
-
-The download of the DIMACS networks and their conversion to Parquet files are described in a [blog post](https://architecture-performance.fr/en/blog/download-some-benchmark-road-networks-for-shortest-paths-algorithms).
+The memory was measured with `benchmark_comparison_os.py`, in the [`scripts`](https://github.com/aetperf/Edsger/tree/release/scripts) directory.

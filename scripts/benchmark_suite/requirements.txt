@@ -1,0 +1,14 @@
+# Libraries of the benchmark suite, pinned on 2027-01-01 for Python 3.14.
+# Edsger is the released wheel from PyPI, not a build of the repository.
+# graph-tool is not on PyPI, and not available on Windows:
+#   conda create -n edsger-bench-gt -c conda-forge python=3.14 \
+#       graph-tool-base=4.8 pandas pyarrow scipy
+
+edsger==0.4.1
+numpy==2.6.0
+pandas==3.1.2
+pyarrow==27.0.0
+scipy==1.18.1
+networkit==11.3
+igraph==1.0.0
+rustworkx==0.18.1
