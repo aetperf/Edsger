@@ -103,7 +103,7 @@ class ConnectedComponents(_Graph):
     def run(
         self,
         connection: str = "weak",
-        return_series: bool = False,
+        return_series: bool | None = None,
         output: str | None = None,
     ) -> VertexResult:
         """Compute the connected component of each vertex.
@@ -113,8 +113,9 @@ class ConnectedComponents(_Graph):
         connection : {'weak', 'strong'}, optional (default='weak')
             Kind of connection: 'weak' ignores the edge directions, 'strong'
             requires a path in each direction.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
         output : {'numpy', 'pandas', 'polars'}, optional (default='numpy')
             Type of the result. 'pandas' returns a Series named 'component'
             indexed by vertex ('vertex_idx'), 'polars' a DataFrame with the

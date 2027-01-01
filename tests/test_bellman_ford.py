@@ -256,7 +256,7 @@ class TestBellmanFord:
         )
 
         bf = BellmanFord(edges)
-        result = bf.run(vertex_idx=0, return_series=True)
+        result = bf.run(vertex_idx=0, output="pandas")
 
         assert isinstance(result, pd.Series)
         assert len(result) == 4
@@ -931,7 +931,7 @@ class TestBellmanFordDataFrameBackends:
             )
 
     def test_bellmanford_return_series_backend_consistency(self):
-        """Test return_series=True across DataFrame backends."""
+        """Test output='pandas' across DataFrame backends."""
         data = {
             "tail": [0, 0, 1, 2],
             "head": [1, 2, 2, 3],
@@ -941,10 +941,10 @@ class TestBellmanFordDataFrameBackends:
         dataframes = self.create_test_dataframes(data)
         results = {}
 
-        # Run with return_series=True
+        # Run with output='pandas'
         for backend_name, df in dataframes.items():
             bf = BellmanFord(df)
-            results[backend_name] = bf.run(vertex_idx=0, return_series=True)
+            results[backend_name] = bf.run(vertex_idx=0, output="pandas")
 
         # All results should be identical Series
         reference_result = list(results.values())[0]

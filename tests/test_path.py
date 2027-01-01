@@ -88,7 +88,7 @@ def test_check_edges_02(braess):
 def test_run_01(braess):
     edges = braess
     sp = Dijkstra(edges, orientation="out", check_edges=False)
-    path_lengths = sp.run(vertex_idx=0, return_series=True)
+    path_lengths = sp.run(vertex_idx=0, output="pandas")
     path_lengths_ref = pd.Series([0.0, 1.0, 1.0, 2.0])
     path_lengths_ref.index.name = "vertex_idx"
     path_lengths_ref.name = "path_length"
@@ -162,9 +162,7 @@ def test_run_04():
         }
     )
     sp = Dijkstra(edges, orientation="out", permute=True)
-    path_lengths = sp.run(
-        vertex_idx=0, path_tracking=True, return_inf=True, return_series=False
-    )
+    path_lengths = sp.run(vertex_idx=0, path_tracking=True, return_inf=True)
     path_lengths_ref = np.array(
         [
             0.0,
@@ -239,9 +237,7 @@ def test_run_04():
     )
     np.testing.assert_array_equal(sp._path_links, path_links_ref)
 
-    path_lengths = sp.run(
-        vertex_idx=0, path_tracking=True, return_inf=False, return_series=False
-    )
+    path_lengths = sp.run(vertex_idx=0, path_tracking=True, return_inf=False)
     path_lengths_ref = np.array(
         [
             0.00000000e000,
@@ -280,7 +276,7 @@ def test_run_04():
     assert np.allclose(path_lengths, path_lengths_ref)
     np.testing.assert_array_equal(sp._path_links, path_links_ref)
 
-    path_lengths = sp.run(vertex_idx=0, path_tracking=True, return_series=True)
+    path_lengths = sp.run(vertex_idx=0, path_tracking=True, output="pandas")
     path_lengths_ref = pd.Series([0.0, 1.0, 1.0, 2.0], index=[0, 10, 20, 30])
     path_lengths_ref.index.name = "vertex_idx"
     path_lengths_ref.name = "path_length"
@@ -311,9 +307,7 @@ def test_path_tracking_01():
     assert len(record) == 1
 
     # run the shortest path algorithm
-    _ = sp.run(
-        vertex_idx=0, path_tracking=True, return_inf=True, return_series=False
-    )  # path_lengths unused
+    _ = sp.run(vertex_idx=0, path_tracking=True, return_inf=True)  # path_lengths unused
     path_links_ref = np.array(
         [
             0,
@@ -897,7 +891,7 @@ def test_bellman_ford_return_series():
     )
 
     bf = BellmanFord(edges)
-    result = bf.run(vertex_idx=0, return_series=True)
+    result = bf.run(vertex_idx=0, output="pandas")
 
     assert isinstance(result, pd.Series)
     assert len(result) == 4
@@ -1087,7 +1081,7 @@ class TestDataFrameBackendCompatibility:
         # Run HyperpathGenerating on each DataFrame backend
         for backend_name, df in dataframes.items():
             hp = HyperpathGenerating(df)
-            hp.run(origin=0, destination=3, volume=1.0, return_inf=True)
+            hp.run(origin=0, destination=3, volume=1.0)
             results[backend_name] = hp.u_i_vec.copy()
 
         # All results should be identical (within tolerance)
@@ -1263,13 +1257,13 @@ def test_dijkstra_rejects_negative_weights_by_default(lazy):
 
 
 @pytest.mark.parametrize("algo", [Dijkstra, BellmanFord, BFS])
-@pytest.mark.parametrize("return_series", [False, True])
-def test_get_path_with_permutation(algo, return_series):
+@pytest.mark.parametrize("output", ["numpy", "pandas"])
+def test_get_path_with_permutation(algo, output):
     """The vertex labels 0, 2, 3 are not contiguous: the path 0 -> 3 -> 2 must
     be returned with the original labels, whatever the output format of run."""
     edges = pd.DataFrame(data={"tail": [0, 3], "head": [3, 2], "weight": [1.0, 1.0]})
     sp = algo(edges, orientation="out", permute=True)
-    sp.run(vertex_idx=0, path_tracking=True, return_series=return_series)
+    sp.run(vertex_idx=0, path_tracking=True, output=output)
 
     np.testing.assert_array_equal(sp.get_path(2), [2, 3, 0])
 
@@ -1289,7 +1283,7 @@ def test_get_path_with_negative_labels(algo):
         data={"tail": [0, -10], "head": [-10, 2], "weight": [1.0, 1.0]}
     )
     sp = algo(edges, orientation="out", permute=True)
-    sp.run(vertex_idx=0, path_tracking=True, return_series=True)
+    sp.run(vertex_idx=0, path_tracking=True, output="pandas")
 
     np.testing.assert_array_equal(sp.get_path(2), [2, -10, 0])
 
@@ -1303,7 +1297,7 @@ def test_get_path_memory_does_not_depend_on_labels(algo):
         data={"tail": [0, 3], "head": [3, 200_000_000], "weight": [1.0, 1.0]}
     )
     sp = algo(edges, orientation="out", permute=True)
-    sp.run(vertex_idx=0, path_tracking=True, return_series=True)
+    sp.run(vertex_idx=0, path_tracking=True, output="pandas")
 
     tracemalloc.start()
     try:
@@ -1343,7 +1337,7 @@ def test_dijkstra_early_termination_return_series_index(braess, permute, orienta
     sp = Dijkstra(braess, orientation=orientation, permute=permute)
     path_lengths_ref = sp.run(vertex_idx=0)
 
-    path_lengths = sp.run(vertex_idx=0, termination_nodes=[3, 1], return_series=True)
+    path_lengths = sp.run(vertex_idx=0, termination_nodes=[3, 1], output="pandas")
 
     assert path_lengths.index.tolist() == [3, 1]
     assert path_lengths.index.name == "vertex_idx"
@@ -1417,7 +1411,7 @@ def _negative_label_edges():
 @pytest.mark.parametrize("algo", [Dijkstra, BellmanFord])
 def test_negative_labels_run_from_negative_vertex(algo):
     sp = algo(_negative_label_edges(), permute=True)
-    path_lengths = sp.run(vertex_idx=-5, path_tracking=True, return_series=True)
+    path_lengths = sp.run(vertex_idx=-5, path_tracking=True, output="pandas")
 
     assert path_lengths.to_dict() == {-5: 0.0, 7: 1.0, 9: 3.0}
     np.testing.assert_array_equal(sp.get_path(9), [9, 7, -5])
@@ -1425,7 +1419,7 @@ def test_negative_labels_run_from_negative_vertex(algo):
 
 def test_negative_labels_bfs_from_negative_vertex():
     bfs = BFS(_negative_label_edges(), permute=True)
-    predecessors = bfs.run(vertex_idx=-5, path_tracking=True, return_series=True)
+    predecessors = bfs.run(vertex_idx=-5, path_tracking=True, output="pandas")
 
     assert predecessors.to_dict() == {-5: -9999, 7: -5, 9: -5}
     np.testing.assert_array_equal(bfs.get_path(9), [9, -5])
@@ -1436,7 +1430,7 @@ def test_negative_labels_require_series_output(algo):
     """An array indexed by vertex label cannot hold negative labels."""
     sp = algo(_negative_label_edges(), permute=True)
 
-    with pytest.raises(ValueError, match="return_series=True"):
+    with pytest.raises(ValueError, match="output='pandas'"):
         sp.run(vertex_idx=7)
 
 
@@ -1448,12 +1442,12 @@ def test_negative_labels_without_permute(algo):
 
 def test_dijkstra_termination_nodes_with_negative_labels():
     sp = Dijkstra(_negative_label_edges(), permute=True)
-    path_lengths = sp.run(vertex_idx=-5, termination_nodes=[9, -5], return_series=True)
+    path_lengths = sp.run(vertex_idx=-5, termination_nodes=[9, -5], output="pandas")
 
     assert path_lengths.to_dict() == {9: 3.0, -5: 0.0}
 
     with pytest.raises(ValueError, match="termination node -1 not found"):
-        sp.run(vertex_idx=-5, termination_nodes=[-1], return_series=True)
+        sp.run(vertex_idx=-5, termination_nodes=[-1], output="pandas")
 
 
 def test_dijkstra_termination_nodes_negative_without_permute(braess):
@@ -1484,7 +1478,7 @@ def test_negative_labels_are_kept_by_the_backends(algo, backend):
 
     sp = algo(edges, permute=True)
     np.testing.assert_array_equal(sp.get_vertices(), [-5, 7, 9])
-    assert sp.run(vertex_idx=7, return_series=True).index.tolist() == [-5, 7, 9]
+    assert sp.run(vertex_idx=7, output="pandas").index.tolist() == [-5, 7, 9]
 
     with pytest.raises(ValueError, match="non-negative"):
         algo(edges).run(vertex_idx=7)
@@ -1495,7 +1489,7 @@ def test_bfs_sentinel_must_not_be_a_vertex_label():
     with pytest.raises(ValueError, match="sentinel"):
         BFS(edges, permute=True)
 
-    predecessors = BFS(edges, permute=True, sentinel=-1).run(0, return_series=True)
+    predecessors = BFS(edges, permute=True, sentinel=-1).run(0, output="pandas")
     assert predecessors.to_dict() == {-9999: -1, 0: -1, 1: 0}
 
 

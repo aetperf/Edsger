@@ -160,7 +160,7 @@ class BFS(_PredecessorGraph):
         self,
         vertex_idx: int,
         path_tracking: bool = False,
-        return_series: bool = False,
+        return_series: bool | None = None,
         output: str | None = None,
     ) -> VertexResult:
         """Compute the breadth-first search tree from or to a given vertex.
@@ -173,8 +173,9 @@ class BFS(_PredecessorGraph):
         path_tracking : bool, optional (default=False)
             Whether to store the search tree, so that the paths can be retrieved
             with `get_path`.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
         output : {'numpy', 'pandas', 'polars'}, optional (default='numpy')
             Type of the result. 'pandas' returns a Series named 'predecessor'
             indexed by vertex ('vertex_idx'), 'polars' a DataFrame with the
@@ -296,7 +297,7 @@ class DFS(_PredecessorGraph):
         self,
         vertex_idx: int,
         path_tracking: bool = False,
-        return_series: bool = False,
+        return_series: bool | None = None,
         output: str | None = None,
     ) -> VertexResult:
         """Compute the depth-first search tree from or to a given vertex.
@@ -311,8 +312,9 @@ class DFS(_PredecessorGraph):
         path_tracking : bool, optional (default=False)
             Whether to store the search tree, so that the paths can be retrieved
             with `get_path`.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
         output : {'numpy', 'pandas', 'polars'}, optional (default='numpy')
             Type of the result. 'pandas' returns a Series named 'predecessor'
             indexed by vertex ('vertex_idx'), 'polars' a DataFrame with the

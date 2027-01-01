@@ -34,7 +34,7 @@ keywords = [
     "Cython",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
     "Programming Language :: Cython",
@@ -107,6 +107,10 @@ write_to = "src/edsger/_version.py"
 write_to_template = '__version__ = "{version}"'
 
 [tool.pytest.ini_options]
+# the tests do not use the deprecated arguments, except test_deprecations.py
+filterwarnings = [
+    "error:argument '(return_series|return_inf)' is deprecated:DeprecationWarning",
+]
 testpaths = [
     "tests"
 ]

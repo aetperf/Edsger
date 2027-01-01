@@ -135,7 +135,7 @@ dijkstra.run_many([0, 1], termination_nodes=[3, 4], output="polars")
 
 ### Output types
 
-`run` returns a NumPy array indexed by vertex identifier by default. `output="pandas"` returns a Series named `path_length` and indexed by `vertex_idx`, `output="polars"` a DataFrame with these two columns. `return_series=True`, from earlier versions, is the same as `output="pandas"`.
+`run` returns a NumPy array indexed by vertex identifier by default. `output="pandas"` returns a Series named `path_length` and indexed by `vertex_idx`, `output="polars"` a DataFrame with these two columns.
 
 ### Vertex identifiers
 

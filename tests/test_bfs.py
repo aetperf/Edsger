@@ -280,7 +280,7 @@ def test_bfs_permute_false():
 
 
 def test_bfs_permute_return_series():
-    """Test BFS with permute=True and return_series=True."""
+    """Test BFS with permute=True and output='pandas'."""
     edges = pd.DataFrame(
         data={
             "tail": [10, 20],
@@ -288,7 +288,7 @@ def test_bfs_permute_return_series():
         }
     )
     bfs = BFS(edges, orientation="out", permute=True)
-    result = bfs.run(vertex_idx=10, return_series=True)
+    result = bfs.run(vertex_idx=10, output="pandas")
 
     assert isinstance(result, pd.Series)
     assert result.index.name == "vertex_idx"
@@ -383,9 +383,9 @@ def test_bfs_parallel_edges_verbose():
 
 
 def test_bfs_return_series(simple_graph):
-    """Test BFS with return_series=True."""
+    """Test BFS with output='pandas'."""
     bfs = BFS(simple_graph, orientation="out")
-    result = bfs.run(vertex_idx=0, return_series=True)
+    result = bfs.run(vertex_idx=0, output="pandas")
 
     assert isinstance(result, pd.Series)
     assert result.index.name == "vertex_idx"
@@ -396,11 +396,11 @@ def test_bfs_return_series(simple_graph):
 def test_bfs_return_series_with_path_tracking(linear_graph):
     """Test BFS with both return_series and path_tracking."""
     bfs = BFS(linear_graph, orientation="out")
-    result = bfs.run(vertex_idx=0, return_series=True, path_tracking=True)
+    result = bfs.run(vertex_idx=0, output="pandas", path_tracking=True)
 
     assert isinstance(result, pd.Series)
     assert bfs.path_links is not None
-    # path_links is always numpy array, even with return_series=True (like Dijkstra)
+    # path_links is always numpy array, even with output='pandas' (like Dijkstra)
     assert isinstance(bfs.path_links, np.ndarray)
 
 

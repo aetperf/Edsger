@@ -3,11 +3,13 @@
 import importlib.machinery
 import pathlib
 
+import numpy as np
 import pandas as pd
 import pytest
 
 import edsger
 from edsger import path
+from edsger.commons import DTYPE_PY
 
 
 def test_top_level_imports():
@@ -15,6 +17,10 @@ def test_top_level_imports():
     assert edsger.AStar is path.AStar
     for name in edsger.__all__:
         assert hasattr(edsger, name), name
+
+
+def test_path_length_type():
+    assert DTYPE_PY is np.float64
 
 
 def test_typed_package():

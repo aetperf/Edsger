@@ -189,7 +189,7 @@ def test_outputs(output):
         assert isinstance(result, pl.DataFrame)
         assert result.columns == ["vertex_idx", "predecessor"]
         np.testing.assert_array_equal(result["predecessor"].to_numpy(), expected)
-    series = DFS(edges).run(0, return_series=True)
+    series = DFS(edges).run(0, output="pandas")
     assert isinstance(series, pd.Series)
 
 

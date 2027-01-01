@@ -1,6 +1,6 @@
 # API reference
 
-All the classes can be imported from the package, as in `from edsger import Dijkstra`. They are defined in the `edsger.path` module, except `ConnectedComponents` (`edsger.components`), `MinimumSpanningTree` (`edsger.spanning_tree`) and `Centrality` (`edsger.centrality`). This page is generated from the docstrings.
+All the classes can be imported from the package, as in `from edsger import Dijkstra`. They are defined in the `edsger.path` module, except `ConnectedComponents` (`edsger.components`), `MinimumSpanningTree` (`edsger.spanning_tree`) and `Centrality` (`edsger.centrality`). This page is generated from the docstrings. What is stable from one version to the next is described in [Stability](stability.md).
 
 The instances can be pickled, to save a built graph to disk and load it in another session (see the [quick start](quickstart.md#saving-a-built-graph)).
 
@@ -129,6 +129,8 @@ The instances can be pickled, to save a built graph to disk and load it in anoth
 .. autoclass:: edsger.path.HyperpathGenerating
 
    .. automethod:: run
+   .. autoproperty:: n_vertices
+   .. autoproperty:: n_edges
    .. autoproperty:: edges
 ```
 
@@ -176,14 +178,6 @@ The instances can be pickled, to save a built graph to disk and load it in anoth
    .. autoproperty:: permute
 
 .. autoclass:: edsger.centrality.ConvergenceError
-```
-
-## Graph validation
-
-The classes above build the graph arrays themselves. The Cython functions of the library can also be called directly on arrays in CSR or CSC format, in which case the arrays are read without bounds checking. `validate_graph` checks such arrays once, before any number of runs.
-
-```{eval-rst}
-.. autofunction:: edsger.commons.validate_graph
 ```
 
 ## Test networks

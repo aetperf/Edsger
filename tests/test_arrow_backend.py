@@ -180,7 +180,7 @@ class TestHyperpathArrowBackend:
         }
         df = pd.DataFrame(edges_data)
         hp = HyperpathGenerating(df)
-        hp.run(0, 3, 1.0, return_inf=True)
+        hp.run(0, 3, 1.0)
 
         # Check that it runs without error and volume column is added
         assert "volume" in hp._edges.columns
@@ -208,7 +208,7 @@ class TestHyperpathArrowBackend:
             }
         )
         hp = HyperpathGenerating(df)
-        hp.run(0, 3, 1.0, return_inf=True)
+        hp.run(0, 3, 1.0)
 
         # Check that it runs without error and volume column is added
         assert "volume" in hp._edges.columns

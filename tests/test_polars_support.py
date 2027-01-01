@@ -234,7 +234,7 @@ class TestPolarsAdvancedFeatures:
         )
 
         hp = HyperpathGenerating(df)
-        hp.run(0, 3, 1.0, return_inf=True)
+        hp.run(0, 3, 1.0)
 
         # Should run without error and add volume column
         assert "volume" in hp._edges.columns

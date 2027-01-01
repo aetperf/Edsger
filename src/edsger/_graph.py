@@ -44,9 +44,19 @@ _VERTEX_COUNT_MAX = int(np.iinfo(np.int32).max) - 1
 _NO_THREADS = sys.platform == "emscripten"
 
 
-def _resolve_output(output: str | None, return_series: bool) -> str:
+def _resolve_output(output: str | None, return_series: bool | None) -> str:
     """Return the output type of a method, from its `output` and `return_series`
-    arguments: `return_series=True` is the same as `output='pandas'`."""
+    arguments: `return_series=True` is the same as `output='pandas'`.
+
+    To be called directly by the public method, for the deprecation warning of
+    `return_series` to point at the code of the user."""
+    if return_series is not None:
+        warnings.warn(
+            "argument 'return_series' is deprecated and will be removed in "
+            "version 2.0, use output='pandas' instead of return_series=True",
+            DeprecationWarning,
+            stacklevel=3,
+        )
     if output is None:
         return "pandas" if return_series else "numpy"
     if output not in OUTPUT_TYPES:
@@ -558,13 +568,13 @@ class _Graph(_Picklable):
             raise ValueError(
                 "the graph has negative vertex labels: the result cannot be an "
                 "array indexed by vertex, use output='pandas' "
-                "(return_series=True) or output='polars'"
+                "or output='polars'"
             )
         if self._large_labels:
             raise ValueError(
                 f"the graph has vertex labels larger than {_UINT32_MAX}: the "
                 "result cannot be an array indexed by vertex, use "
-                "output='pandas' (return_series=True) or output='polars'"
+                "output='pandas' or output='polars'"
             )
 
     def _internal_vertex(self, vertex_idx: int) -> int:

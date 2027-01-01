@@ -215,11 +215,7 @@ class Centrality(_Graph):
             self._csr = (indptr, indices, data)
         return self._csr
 
-    def _result(
-        self, values: np.ndarray, name: str, output: str | None, return_series: bool
-    ) -> VertexResult:
-        output = _resolve_output(output, return_series)
-        self._check_output(output)
+    def _result(self, values: np.ndarray, name: str, output: str) -> VertexResult:
         return self._vertex_result(values, name, 0.0, output)
 
     def _check_result(self, values: np.ndarray, n_iter: int, message: str) -> None:
@@ -235,7 +231,7 @@ class Centrality(_Graph):
         tol: float = 1.0e-6,
         max_iter: int = 1000,
         output: str | None = None,
-        return_series: bool = False,
+        return_series: bool | None = None,
     ) -> VertexResult:
         """PageRank of the vertices.
 
@@ -272,8 +268,9 @@ class Centrality(_Graph):
             Type of the result. 'pandas' returns a Series named 'pagerank'
             indexed by vertex ('vertex_idx'), 'polars' a DataFrame with the
             columns 'vertex_idx' and 'pagerank'.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
 
         Returns
         -------
@@ -286,12 +283,14 @@ class Centrality(_Graph):
         ConvergenceError
             If the iterations do not converge within `max_iter` iterations.
         """
+        output = _resolve_output(output, return_series)
+        self._check_output(output)
         damping = _check_real(damping, "damping")
         if not 0.0 <= damping <= 1.0:
             raise ValueError(f"damping should be in [0, 1], got {damping}")
         _check_iteration_arguments(tol, max_iter)
         if self._n_vertices == 0:
-            return self._result(np.empty(0), "pagerank", output, return_series)
+            return self._result(np.empty(0), "pagerank", output)
 
         if personalization is None:
             teleport = self._uniform()
@@ -321,14 +320,14 @@ class Centrality(_Graph):
             f"PageRank did not converge within {max_iter} iterations (tol={tol}): "
             "increase max_iter or tol",
         )
-        return self._result(values, "pagerank", output, return_series)
+        return self._result(values, "pagerank", output)
 
     def hits(
         self,
         tol: float = 1.0e-8,
         max_iter: int = 100,
         output: str | None = None,
-        return_series: bool = False,
+        return_series: bool | None = None,
     ) -> tuple[VertexResult, VertexResult]:
         """HITS hub and authority scores of the vertices.
 
@@ -352,8 +351,9 @@ class Centrality(_Graph):
             Type of the results. 'pandas' returns Series named 'hub' and
             'authority' indexed by vertex ('vertex_idx'), 'polars' DataFrames
             with the columns 'vertex_idx' and 'hub' or 'authority'.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
 
         Returns
         -------
@@ -372,12 +372,14 @@ class Centrality(_Graph):
         for example with several connected components having the same one,
         the result depends on the starting vector.
         """
+        output = _resolve_output(output, return_series)
+        self._check_output(output)
         _check_iteration_arguments(tol, max_iter)
         if self._n_vertices == 0:
             empty = np.empty(0)
             return (
-                self._result(empty, "hub", output, return_series),
-                self._result(empty, "authority", output, return_series),
+                self._result(empty, "hub", output),
+                self._result(empty, "authority", output),
             )
         if self._weighted and not self._data.max() > 0.0:
             raise ValueError("HITS is not defined when all the edge weights are 0")
@@ -404,8 +406,8 @@ class Centrality(_Graph):
         hubs /= hubs.sum()
         authorities /= authorities.sum()
         return (
-            self._result(hubs, "hub", output, return_series),
-            self._result(authorities, "authority", output, return_series),
+            self._result(hubs, "hub", output),
+            self._result(authorities, "authority", output),
         )
 
     def katz(
@@ -416,7 +418,7 @@ class Centrality(_Graph):
         max_iter: int = 1000,
         normalized: bool = True,
         output: str | None = None,
-        return_series: bool = False,
+        return_series: bool | None = None,
     ) -> VertexResult:
         """Katz centrality of the vertices.
 
@@ -448,8 +450,9 @@ class Centrality(_Graph):
             Type of the result. 'pandas' returns a Series named 'katz' indexed
             by vertex ('vertex_idx'), 'polars' a DataFrame with the columns
             'vertex_idx' and 'katz'.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
 
         Returns
         -------
@@ -463,11 +466,13 @@ class Centrality(_Graph):
             If the iterations do not converge within `max_iter` iterations, for
             example because alpha is too large.
         """
+        output = _resolve_output(output, return_series)
+        self._check_output(output)
         alpha = _check_real(alpha, "alpha")
         beta = _check_real(beta, "beta")
         _check_iteration_arguments(tol, max_iter)
         if self._n_vertices == 0:
-            return self._result(np.empty(0), "katz", output, return_series)
+            return self._result(np.empty(0), "katz", output)
 
         values, n_iter = katz_csc(
             self._indptr,
@@ -491,4 +496,4 @@ class Centrality(_Graph):
             norm = float(np.sqrt(np.dot(values, values)))
             if norm > 0.0:
                 values /= norm
-        return self._result(values, "katz", output, return_series)
+        return self._result(values, "katz", output)

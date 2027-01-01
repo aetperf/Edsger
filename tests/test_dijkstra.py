@@ -62,7 +62,7 @@ def test_negative_vertex_label_with_permutation(algo):
     Series output, which is indexed by label."""
     edges = pd.DataFrame(NEGATIVE_LABEL_EDGES)
 
-    path_lengths = algo(edges, permute=True).run(vertex_idx=0, return_series=True)
+    path_lengths = algo(edges, permute=True).run(vertex_idx=0, output="pandas")
 
     assert path_lengths.to_dict() == {-1: np.inf, 0: 0.0, 1: 1.0, 2: 2.0}
 

@@ -181,7 +181,7 @@ class Dijkstra(_VertexGraph):
         vertex_idx: int,
         path_tracking: bool = False,
         return_inf: bool = True,
-        return_series: bool = False,
+        return_series: bool | None = None,
         heap_length_ratio: float = 1.0,
         termination_nodes: list[int] | None = None,
         output: str | None = None,
@@ -200,8 +200,9 @@ class Dijkstra(_VertexGraph):
             Whether to return `numpy.inf` as the path length of the vertices that
             cannot be reached. If False, the largest float64 value is returned
             instead.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
         heap_length_ratio : float, optional (default=1.0)
             Initial capacity of the priority queue, as a fraction of the number of
             vertices, in (0, 1]. The queue grows when it is full, so this only
@@ -322,7 +323,7 @@ class Dijkstra(_VertexGraph):
         Without termination nodes, the result holds one path length per pair of
         vertices: 8 bytes times the number of runs times the number of vertices.
         """
-        output = _resolve_output(output, False)
+        output = _resolve_output(output, None)
         self._check_output(output)
         vertex_labels = _integer_array(vertices, "vertices")
         if vertex_labels.ndim != 1:
@@ -474,7 +475,7 @@ class BellmanFord(_VertexGraph):
         vertex_idx: int,
         path_tracking: bool = False,
         return_inf: bool = True,
-        return_series: bool = False,
+        return_series: bool | None = None,
         detect_negative_cycles: bool = True,
         output: str | None = None,
     ) -> VertexResult:
@@ -492,8 +493,9 @@ class BellmanFord(_VertexGraph):
             Whether to return `numpy.inf` as the path length of the vertices that
             cannot be reached. If False, the largest float64 value is returned
             instead.
-        return_series : bool, optional (default=False)
-            Same as `output='pandas'`.
+        return_series : bool, optional
+            Deprecated since version 1.0, will be removed in version 2.0: use
+            `output='pandas'` instead of `return_series=True`.
         detect_negative_cycles : bool, optional (default=True)
             Whether to look for a negative cycle once the path lengths are computed,
             and raise a ValueError if there is one. The graph is only searched if

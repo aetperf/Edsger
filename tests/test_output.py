@@ -67,14 +67,6 @@ def test_negative_labels_polars_output(algo):
         sp.run(vertex_idx=-5)
 
 
-@pytest.mark.parametrize("algo", [Dijkstra, BellmanFord, BFS])
-def test_output_pandas_is_return_series(edges, algo):
-    sp = algo(edges, permute=True)
-    pd.testing.assert_series_equal(
-        sp.run(vertex_idx=0, output="pandas"), sp.run(vertex_idx=0, return_series=True)
-    )
-
-
 @pytest.mark.parametrize("algo", [Dijkstra, BellmanFord])
 def test_series_naming_is_the_same_for_all_algorithms(edges, algo):
     for permute in [False, True]:
@@ -100,8 +92,6 @@ def test_invalid_output(edges):
     sp = Dijkstra(edges)
     with pytest.raises(ValueError, match="argument 'output'"):
         sp.run(vertex_idx=0, output="arrow")
-    with pytest.raises(ValueError, match="conflicts"):
-        sp.run(vertex_idx=0, return_series=True, output="polars")
 
 
 @pytest.mark.parametrize("algo", [Dijkstra, BellmanFord, BFS])

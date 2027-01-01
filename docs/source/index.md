@@ -80,6 +80,7 @@ examples/ranking
 :caption: Reference
 
 api
+stability
 benchmarks
 changelog
 contributing

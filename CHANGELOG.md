@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+First stable version: the public API does not break before version 2.0. What is public is described in the new "Stability" page of the documentation. No algorithm changes.
+
+### Breaking Changes
+- `edsger.utils`, deprecated since version 0.3.3, is removed: use `edsger.networks`. `edsger.networks.create_sf_network` returns the edges only, without the demand, and its default `dwell_time` is 1.0e-6 instead of 0
+- The Cython functions on CSR and CSC arrays (`edsger.dijkstra.compute_sssp`, ...) and `edsger.commons.validate_graph` are documented as internal: they can still be imported, but may change in any version
+
+### Deprecations
+- `return_series`, in all the methods that have it: use `output="pandas"` instead of `return_series=True`. It works until version 2.0, with a `DeprecationWarning`
+- `return_inf` in `HyperpathGenerating.run`, which has no effect
+
+### New Features
+- `HyperpathGenerating`: `n_vertices` and `n_edges`, as in the other classes. `vertex_count` and `edge_count` are kept
+
 ## Version 0.4.1 (2026-12-02)
 
 ### Packaging

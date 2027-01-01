@@ -91,7 +91,7 @@ def test_pagerank_vs_dense(weighted, seed):
     edges = random_edges(80, 200, seed)
     labels, a = dense_adjacency(edges, weighted)
     c = Centrality(edges, weight="weight" if weighted else None)
-    result = c.pagerank(tol=1e-12, max_iter=1000, return_series=True)
+    result = c.pagerank(tol=1e-12, max_iter=1000, output="pandas")
     expected = pagerank_reference(a)
     np.testing.assert_allclose(labelled(result, labels), expected, atol=1e-9)
     assert result.sum() == pytest.approx(1.0)
@@ -378,13 +378,11 @@ def test_outputs():
     c = Centrality(edges)
     array = c.pagerank()
     assert isinstance(array, np.ndarray)
-    series = c.pagerank(return_series=True)
+    series = c.pagerank(output="pandas")
     assert series.name == "pagerank" and series.index.name == "vertex_idx"
     np.testing.assert_array_equal(series.to_numpy(), array)
     katz = c.katz(output="pandas")
     assert katz.name == "katz"
-    with pytest.raises(ValueError):
-        c.katz(output="numpy", return_series=True)
 
 
 def test_polars_output():

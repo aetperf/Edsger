@@ -1,6 +1,7 @@
 """Transit assignment: Spiess and Florian's hyperpaths (optimal strategies)."""
 
 import numbers
+import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -65,9 +66,9 @@ class HyperpathGenerating(_Picklable):
     Attributes
     ----------
     edge_count : int
-        Number of edges.
+        Number of edges, same as `n_edges`.
     vertex_count : int
-        Number of vertices: the largest vertex identifier plus one.
+        Number of vertices, same as `n_vertices`.
     u_i_vec : numpy.ndarray or None
         After a run, the expected travel time from each vertex to the
         destination.
@@ -171,6 +172,16 @@ class HyperpathGenerating(_Picklable):
         self.u_i_vec = None
 
     @property
+    def n_vertices(self) -> int:
+        """Number of vertices: the largest vertex identifier plus one."""
+        return self.vertex_count
+
+    @property
+    def n_edges(self) -> int:
+        """Number of edges."""
+        return self.edge_count
+
+    @property
     def edges(self) -> pd.DataFrame:
         """The edges of the graph, with an 'edge_idx' column and, after a run,
         the resulting 'volume' of each edge."""
@@ -187,7 +198,7 @@ class HyperpathGenerating(_Picklable):
         origin: int | list[int],
         destination: int,
         volume: float | list[float],
-        return_inf: bool = False,
+        return_inf: bool | None = None,
     ) -> None:
         """Compute the optimal strategy to a destination and assign the demand.
 
@@ -203,8 +214,9 @@ class HyperpathGenerating(_Picklable):
         volume : float, or list, tuple or array of float
             The demand from each origin to the destination: non-negative numbers,
             as many as origins.
-        return_inf : bool, optional (default=False)
-            Not used.
+        return_inf : bool, optional
+            Not used. Deprecated since version 1.0, will be removed in version
+            2.0.
 
         Raises
         ------
@@ -235,8 +247,15 @@ class HyperpathGenerating(_Picklable):
         self._check_vertex_idx(destination)
         demand_indices = np.array(origin, dtype=np.uint32)
 
-        if not isinstance(return_inf, bool):
-            raise TypeError("argument 'return_inf' should be a bool")
+        if return_inf is not None:
+            if not isinstance(return_inf, bool):
+                raise TypeError("argument 'return_inf' should be a bool")
+            warnings.warn(
+                "argument 'return_inf' is deprecated and will be removed in "
+                "version 2.0: it has no effect",
+                DeprecationWarning,
+                stacklevel=2,
+            )
 
         demand_values = np.array(volume, dtype=DTYPE_PY)
 

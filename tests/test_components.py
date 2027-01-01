@@ -153,7 +153,7 @@ def test_permute_negative_labels():
     np.testing.assert_array_equal(result["vertex_idx"].to_numpy(), [-5, 3, 7, 100])
     np.testing.assert_array_equal(result["component"].to_numpy(), [0, 0, 1, 2])
     assert cc.n_components == 3
-    series = cc.run("weak", return_series=True)
+    series = cc.run("weak", output="pandas")
     assert series.name == "component"
     assert series.index.name == "vertex_idx"
     np.testing.assert_array_equal(series.values, [0, 0, 1, 0])
@@ -232,8 +232,6 @@ def test_invalid_arguments():
         cc.run("both")
     with pytest.raises(ValueError, match="output"):
         cc.run(output="arrow")
-    with pytest.raises(ValueError):
-        cc.run(output="numpy", return_series=True)
     with pytest.raises(KeyError):
         ConnectedComponents(edges, head="to", check_edges=True)
     with pytest.raises(TypeError):

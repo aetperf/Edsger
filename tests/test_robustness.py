@@ -2,15 +2,14 @@
 validation of the graph arrays, degenerate inputs and limits."""
 
 import threading
-import warnings
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from edsger import astar, bidirectional_dijkstra, networks
-from edsger.commons import DTYPE_INF_PY, DTYPE_PY
+from edsger import astar, bidirectional_dijkstra
+from edsger.commons import DTYPE_INF_PY
 from edsger.path import AStar, BidirectionalDijkstra, Dijkstra
 from edsger.power_iteration import katz_csc
 from edsger.spiess_florian import compute_SF_in
@@ -236,23 +235,3 @@ def test_large_labels_require_permute():
         Dijkstra(edges)
     dist = Dijkstra(edges, permute=True).run(0, output="pandas")
     assert dist.to_dict() == {0: 0.0, 2**31: 1.0}
-
-
-# deprecated module --------------------------------------------------------- #
-
-
-def test_utils_deprecated():
-    from edsger import utils
-
-    with pytest.warns(DeprecationWarning, match="edsger.networks"):
-        edges = utils.generate_random_network(n_edges=5, n_verts=3, seed=42)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        pd.testing.assert_frame_equal(
-            edges, networks.generate_random_network(n_edges=5, n_verts=3, seed=42)
-        )
-    with pytest.warns(DeprecationWarning):
-        sf_edges, demand = utils.create_sf_network()
-    pd.testing.assert_frame_equal(sf_edges, networks.create_sf_network(dwell_time=0.0))
-    assert demand["demand"].tolist() == [1.0]
-    assert DTYPE_PY is np.float64

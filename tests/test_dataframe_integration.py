@@ -125,7 +125,7 @@ class TestCrossLibraryConsistency:
         u_i_vecs = {}
         for lib_name, df in dataframes.items():
             hp = HyperpathGenerating(df)
-            hp.run(0, 3, 1.0, return_inf=True)
+            hp.run(0, 3, 1.0)
             u_i_vecs[lib_name] = hp.u_i_vec
 
         # All u_i_vec results should be identical
@@ -390,7 +390,7 @@ class TestRealWorldScenarios:
         # Run algorithms and compare results
         results = {}
         for lib_name, algorithm in algorithms.items():
-            algorithm.run(0, 4, 1.0, return_inf=True)
+            algorithm.run(0, 4, 1.0)
             results[lib_name] = algorithm.u_i_vec.copy()
 
         # Results should be consistent
