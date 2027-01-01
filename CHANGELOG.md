@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## Version 1.0.0 (2027-01-01)
 
 First stable version: the public API does not break before version 2.0. What is public is described in the new "Stability" page of the documentation. No algorithm changes.
 
