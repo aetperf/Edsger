@@ -79,8 +79,12 @@ typedef struct {
     size_t capacity; /* maximum number of nodes before the heap grows */
 } MinHeap;
 
-/* Allocate the nodes of a heap: NULL if it fails. */
+/* Allocate the nodes of a heap: NULL if it fails, or if the size overflows. The
+   capacity of an allocated heap can then be doubled without overflow. */
 static inline HeapNode* heap_alloc(size_t capacity) {
+    if (capacity > SIZE_MAX / sizeof(HeapNode) - HEAP_PAD) {
+        return NULL;
+    }
     return (HeapNode*)thp_alloc_array(capacity + HEAP_PAD, sizeof(HeapNode));
 }
 

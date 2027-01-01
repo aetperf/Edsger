@@ -146,6 +146,11 @@ static void test_errors(dijkstra_fn dijkstra) {
     CHECK(dijkstra(&g, 0, outside, 2, 5, dist, NULL) == EDSGER_ERROR_ARGUMENT);
     CHECK(dijkstra(&g, 0, NULL, 0, SIZE_MAX / 8, dist, NULL) ==
           EDSGER_ERROR_MEMORY);
+    /* the capacity plus the padding of the heap overflows */
+    CHECK(dijkstra(&g, 0, NULL, 0, SIZE_MAX, dist, NULL) ==
+          EDSGER_ERROR_MEMORY);
+    CHECK(dijkstra(&g, 0, NULL, 0, SIZE_MAX - 7, dist, NULL) ==
+          EDSGER_ERROR_MEMORY);
     g.weights = negative;
     CHECK(dijkstra(&g, 0, NULL, 0, 5, dist, NULL) ==
           EDSGER_ERROR_NEGATIVE_WEIGHT);
