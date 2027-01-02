@@ -15,10 +15,12 @@ Four stops, A, X, Y and B, are served by four lines:
 
 In the graph, each stop has a stop vertex, and each line at each stop has a boarding or an alighting vertex. Boarding edges carry the frequency of the line; the other edges (riding, alighting, dwelling, transferring) have an infinite frequency, so no waiting time. `create_sf_network` builds this graph, with times in seconds, and adds the edge volumes given in the paper for a demand of 1 from A (vertex 0) to B (vertex 12).
 
+Dwelling in a vehicle takes a negligible time, 1.0e-6 s by default. Alighting and boarding again takes the same time by default, so at stop Y the network has two optimal strategies, with the same travel times but not the same edges. `board_alight_ratio=1.0` makes alighting and boarding again longer than dwelling, which leaves only the strategy of the paper.
+
 ```python
 from edsger.networks import create_sf_network
 
-edges = create_sf_network()
+edges = create_sf_network(board_alight_ratio=1.0)
 edges.shape
 ```
 
