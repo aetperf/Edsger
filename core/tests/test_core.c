@@ -556,6 +556,152 @@ static void test_kruskal(void) {
           EDSGER_ERROR_ARGUMENT);
 }
 
+/* Shortest path length between each pair of vertices, with the two algorithms and
+   the same work arrays, against Dijkstra's algorithm */
+static void test_pair(void) {
+    /* vertex v of a 5x5 grid is at (v % 5, v / 5), one-way streets, and 25
+       alone. The weights are at least the distance, which is 1 */
+    enum { SIDE = 5, N = SIDE * SIDE + 1, M = 4 * N };
+    uint32_t indptr[N + 1], indices[M], r_indptr[N + 2], r_indices[M];
+    double weights[M], r_weights[M], x[N], y[N], exact[N], values[N];
+    double dist_f[N], dist_b[N], h_cache[N], length;
+    uint32_t touched_f[N], touched_b[N], pred[N], succ[N], meet, v, u, k = 0;
+    edsger_graph csr = {N, 0, NULL, NULL, NULL};
+    edsger_graph csc = {N, 0, NULL, NULL, NULL};
+    edsger_bidirectional_arrays arrays;
+    edsger_heuristic h = {EDSGER_HEURISTIC_ZERO, NULL, NULL, NULL, 1.0};
+    unsigned state = 7;
+    int kind, steps;
+
+    for (v = 0; v < N; v++) {
+        const int column = (int)(v % SIDE), row = (int)(v / SIDE);
+        const int step[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int i;
+        indptr[v] = k;
+        x[v] = 0.01 * column;
+        y[v] = 0.01 * row;
+        for (i = 0; i < 4 && v < N - 1; i++) {
+            int c = column + step[i][0], r = row + step[i][1];
+            state = state * 1103515245u + 12345u;
+            if (c >= 0 && c < SIDE && r >= 0 && r < SIDE &&
+                (state >> 16) % 5 != 0) {
+                indices[k] = (uint32_t)(r * SIDE + c);
+                weights[k++] = 0.01 * (1 + (state >> 20) % 8);
+            }
+        }
+    }
+    indptr[N] = k;
+    memset(r_indptr, 0, sizeof(r_indptr));
+    for (u = 0; u < k; u++) {
+        r_indptr[indices[u] + 2]++;
+    }
+    for (v = 2; v < N + 2; v++) {
+        r_indptr[v] += r_indptr[v - 1];
+    }
+    for (v = 0; v < N; v++) {
+        for (u = indptr[v]; u < indptr[v + 1]; u++) {
+            uint32_t position = r_indptr[indices[u] + 1]++;
+            r_indices[position] = v;
+            r_weights[position] = weights[u];
+        }
+    }
+    csr.edge_count = csc.edge_count = k;
+    csr.indptr = indptr;
+    csr.indices = indices;
+    csr.weights = weights;
+    csc.indptr = r_indptr;
+    csc.indices = r_indices;
+    csc.weights = r_weights;
+    arrays.dist_forward = dist_f;
+    arrays.dist_backward = dist_b;
+    arrays.touched_forward = touched_f;
+    arrays.touched_backward = touched_b;
+    arrays.pred = pred;
+    arrays.succ = succ;
+    h.x = x;
+    h.y = y;
+    for (v = 0; v < N; v++) {
+        dist_f[v] = dist_b[v] = DBL_MAX;
+    }
+
+    for (v = 0; v < N; v++) {
+        for (u = 0; u < N; u++) {
+            CHECK(edsger_dijkstra(&csr, v, NULL, 0, 4, exact, NULL) == EDSGER_OK);
+            CHECK(edsger_bidirectional_dijkstra(&csr, &csc, v, u, 1, &arrays,
+                                                &length, &meet) == EDSGER_OK);
+            CHECK(close_to(&length, &exact[u], 1) || length == exact[u]);
+            CHECK((meet == UINT32_MAX) == (exact[u] == DBL_MAX));
+            if (meet != UINT32_MAX) {
+                uint32_t w = meet;
+                for (steps = 0; w != v && steps < N; steps++) {
+                    w = pred[w];
+                }
+                CHECK(w == v);
+                w = meet;
+                for (steps = 0; w != u && steps < N; steps++) {
+                    w = succ[w];
+                }
+                CHECK(w == u);
+            }
+            /* exact path lengths to the target, if they are finite */
+            CHECK(edsger_dijkstra(&csc, u, NULL, 0, 4, values, NULL) ==
+                  EDSGER_OK);
+            for (steps = 0; steps < N; steps++) {
+                values[steps] = values[steps] == DBL_MAX ? 0.0 : values[steps];
+            }
+            h.values = values;
+            for (kind = EDSGER_HEURISTIC_ARRAY;
+                 kind <= EDSGER_HEURISTIC_HAVERSINE; kind++) {
+                h.kind = kind;
+                /* radians to meters: the same scale as the weights */
+                h.factor = kind == EDSGER_HEURISTIC_HAVERSINE
+                               ? 1.0 / EDSGER_EARTH_RADIUS
+                               : 1.0;
+                CHECK(edsger_astar(&csr, &h, v, u, 1, dist_f, touched_f,
+                                   h_cache, pred, &length) == EDSGER_OK);
+                CHECK(close_to(&length, &exact[u], 1) || length == exact[u]);
+                if (length != DBL_MAX) {
+                    uint32_t w = u;
+                    for (steps = 0; w != v && steps < N; steps++) {
+                        w = pred[w];
+                    }
+                    CHECK(w == v);
+                }
+            }
+        }
+    }
+
+    /* negative weight, met from both sides: the arrays are clean after that */
+    weights[indptr[0]] = -1.0;
+    h.kind = EDSGER_HEURISTIC_ZERO;
+    CHECK(edsger_astar(&csr, &h, 0, N - 1, 1, dist_f, touched_f, h_cache, NULL,
+                       &length) == EDSGER_ERROR_NEGATIVE_WEIGHT);
+    CHECK(edsger_bidirectional_dijkstra(&csr, &csc, 0, N - 2, 1, &arrays,
+                                        &length, &meet) ==
+          EDSGER_ERROR_NEGATIVE_WEIGHT);
+    CHECK(length == DBL_MAX && meet == UINT32_MAX);
+    for (v = 0; v < N; v++) {
+        CHECK(dist_f[v] == DBL_MAX && dist_b[v] == DBL_MAX);
+    }
+
+    CHECK(edsger_astar(&csr, &h, 0, N, 1, dist_f, touched_f, h_cache, NULL,
+                       &length) == EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_astar(&csr, &h, 0, 1, 1, dist_f, touched_f, NULL, NULL,
+                       &length) == EDSGER_ERROR_ARGUMENT);
+    h.kind = 4;
+    CHECK(edsger_astar(&csr, &h, 0, 1, 1, dist_f, touched_f, h_cache, NULL,
+                       &length) == EDSGER_ERROR_ARGUMENT);
+    h.kind = EDSGER_HEURISTIC_EUCLIDEAN;
+    h.x = NULL;
+    CHECK(edsger_astar(&csr, &h, 0, 1, 1, dist_f, touched_f, h_cache, NULL,
+                       &length) == EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_bidirectional_dijkstra(&csr, NULL, 0, 1, 1, &arrays, &length,
+                                        &meet) == EDSGER_ERROR_ARGUMENT);
+    arrays.dist_backward = NULL;
+    CHECK(edsger_bidirectional_dijkstra(&csr, &csc, 0, 1, 1, &arrays, &length,
+                                        &meet) == EDSGER_ERROR_ARGUMENT);
+}
+
 int main(void) {
     const dijkstra_fn variants[] = {edsger_dijkstra, edsger_dijkstra_deckey};
     int i;
@@ -575,6 +721,7 @@ int main(void) {
     test_components(edsger_strong_components, 1);
     test_centrality();
     test_kruskal();
+    test_pair();
     test_check_graph();
     test_status_message();
     if (failures == 0) {

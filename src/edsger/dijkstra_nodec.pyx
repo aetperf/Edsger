@@ -9,7 +9,7 @@
 Lazy Dijkstra's algorithm without decrease-key operation.
 
 This implementation uses a priority queue without decrease-key operation
-(pq_4ary_inline). Instead, when a shorter path is found, a new entry is
+(core/src/heap.h). Instead, when a shorter path is found, a new entry is
 inserted into the heap with the better value. Stale entries (whose key is
 larger than the path length of their vertex) are skipped during extraction.
 

@@ -5,7 +5,9 @@
 
 SOURCES = src/graph.c src/dijkstra.c src/dijkstra_deckey.c src/bfs.c \
 	src/bellman_ford.c src/components.c \
-	src/centrality.c src/kruskal.c
+	src/centrality.c src/kruskal.c src/bidirectional_dijkstra.c src/astar.c
+# these files need -fno-finite-math-only, see include/edsger.h
+NO_FINITE_MATH = src/centrality.c src/astar.c
 HEADERS = $(wildcard include/*.h src/*.h)
 WARNINGS = -std=c99 -Wall -Wextra -pedantic -Werror
 CPPFLAGS = -Iinclude -Isrc -DUSE_LARGE_PAGES
@@ -21,18 +23,19 @@ $(BUILD)/test_sanitized: tests/test_core.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	$(CC) $(WARNINGS) $(CPPFLAGS) -O1 -g -fno-omit-frame-pointer \
 		-fsanitize=address,undefined -fno-sanitize-recover=all \
-		tests/test_core.c $(SOURCES) -o $@
+		tests/test_core.c $(SOURCES) -o $@ -lm
 
 # the tests themselves need infinite values: only the core is optimized so
 $(BUILD)/test_optimized: tests/test_core.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	cd $(BUILD) && $(CC) $(WARNINGS) -I$(CURDIR)/include -I$(CURDIR)/src \
 		-DUSE_LARGE_PAGES -Ofast -c \
-		$(addprefix $(CURDIR)/,$(filter-out src/centrality.c,$(SOURCES)))
-	cd $(BUILD) && $(CC) $(WARNINGS) -I$(CURDIR)/include -Ofast \
-		-fno-finite-math-only -c $(CURDIR)/src/centrality.c
+		$(addprefix $(CURDIR)/,$(filter-out $(NO_FINITE_MATH),$(SOURCES)))
+	cd $(BUILD) && $(CC) $(WARNINGS) -I$(CURDIR)/include -I$(CURDIR)/src \
+		-DUSE_LARGE_PAGES -Ofast -fno-finite-math-only -c \
+		$(addprefix $(CURDIR)/,$(NO_FINITE_MATH))
 	$(CC) $(WARNINGS) $(CPPFLAGS) -O2 tests/test_core.c \
-		$(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES)) -o $@
+		$(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES)) -o $@ -lm
 
 clean:
 	rm -rf build

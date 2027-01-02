@@ -20,6 +20,11 @@ cdef extern from "edsger.h" nogil:
     const int EDSGER_ERROR_INDEX
     const int EDSGER_ERROR_NAN_WEIGHT
     const int EDSGER_ERROR_CONVERGENCE
+    const int EDSGER_HEURISTIC_ARRAY
+    const int EDSGER_HEURISTIC_ZERO
+    const int EDSGER_HEURISTIC_EUCLIDEAN
+    const int EDSGER_HEURISTIC_HAVERSINE
+    const double EDSGER_EARTH_RADIUS
 
     ctypedef struct edsger_graph:
         uint32_t vertex_count
@@ -81,6 +86,32 @@ cdef extern from "edsger.h" nogil:
         uint32_t vertex_count, size_t edge_count, const uint32_t* tails,
         const uint32_t* heads, const int64_t* order, int64_t* selected,
         uint32_t* selected_count)
+
+    ctypedef struct edsger_bidirectional_arrays:
+        double* dist_forward
+        double* dist_backward
+        uint32_t* touched_forward
+        uint32_t* touched_backward
+        uint32_t* pred
+        uint32_t* succ
+
+    int edsger_bidirectional_dijkstra(
+        const edsger_graph* csr, const edsger_graph* csc, uint32_t source,
+        uint32_t target, size_t heap_capacity,
+        const edsger_bidirectional_arrays* arrays, double* length,
+        uint32_t* meet)
+
+    ctypedef struct edsger_heuristic:
+        int kind
+        const double* values
+        const double* x
+        const double* y
+        double factor
+
+    int edsger_astar(
+        const edsger_graph* g, const edsger_heuristic* heuristic,
+        uint32_t source, uint32_t target, size_t heap_capacity, double* dist,
+        uint32_t* touched, double* h_cache, uint32_t* pred, double* length)
 
 
 # author : Francois Pacull

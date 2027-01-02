@@ -9,21 +9,7 @@
 Bidirectional Dijkstra's algorithm, for the shortest path between two
 vertices.
 
-Two searches are run alternately: a forward search from the source on the
-outgoing edges (CSR format), and a backward search from the target on the
-incoming edges (CSC format). At each step, the search whose smallest key is
-the smallest scans one vertex. Each time an edge (u, v) is relaxed by one
-search and v has a finite path length in the other one, the length of the
-path through v is a candidate for the shortest path length mu. The searches
-stop as soon as the sum of their smallest keys is not smaller than mu, or as
-soon as one of them has no vertex left to scan: no path can be shorter than
-mu.
-
-Each search uses the inline 4-ary heap of `pq_4ary_inline`, without
-decrease-key: a vertex is inserted again each time its path length is
-improved, and the stale entries are skipped. They are removed from the top of
-the heaps before the stopping test, so that the test uses the exact smallest
-path lengths of the vertices left to scan.
+The algorithm is in the C core (core/src/bidirectional_dijkstra.c).
 
 The per-vertex arrays live in a `Workspace`, which is reused from one run to
 the next: the path lengths are kept at infinity between the runs, and only the
@@ -48,199 +34,10 @@ import numpy as np
 
 from edsger.commons import DTYPE_PY
 from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
-from edsger.pq_4ary_inline cimport (
-    MinHeap, heap_init, heap_release, heap_pop, heap_push, prefetch_t0)
-
-
-cdef struct Search:
-    # graph in CSR (forward search) or CSC (backward search) format
-    const cnp.uint32_t* indptr
-    const cnp.uint32_t* indices
-    const DTYPE_t* data
-    # tentative path lengths: DTYPE_INF on entry and on exit
-    DTYPE_t* dist
-    # vertices reached by the search
-    cnp.uint32_t* touched
-    size_t touched_count
-    # predecessor (forward) or successor (backward) of each vertex, or NULL
-    cnp.uint32_t* path
-    # heap of the search
-    MinHeap heap
-
-
-cdef inline int _search_init(
-        Search* s, size_t origin, size_t heap_length) noexcept nogil:
-    """Allocate the heap and insert the origin vertex. Returns -1 if the
-    allocation failed."""
-    s.touched_count = 0
-    if heap_init(&s.heap, heap_length) != 0:
-        return -1
-    s.dist[origin] = 0.0
-    s.touched[0] = <cnp.uint32_t>origin
-    s.touched_count = 1
-    if s.path != NULL:
-        s.path[origin] = <cnp.uint32_t>origin
-    # the heap has room for at least one node: the insertion cannot fail
-    heap_push(&s.heap, NULL, 0.0, <cnp.uint32_t>origin)
-    return 0
-
-
-cdef inline void _search_free(Search* s) noexcept nogil:
-    """Reset the reached vertices to an infinite path length and free the
-    heap."""
-    cdef size_t i
-    for i in range(s.touched_count):
-        s.dist[s.touched[i]] = DTYPE_INF
-    s.touched_count = 0
-    heap_release(&s.heap)
-
-
-cdef inline void _skip_stale(Search* s) noexcept nogil:
-    """Remove the stale entries from the top of the heap: their key is larger
-    than the path length of their vertex, which has been improved since they
-    were inserted."""
-    while s.heap.size > 0 and s.heap.nodes[0].key > s.dist[s.heap.nodes[0].vert]:
-        heap_pop(&s.heap, NULL)
-
-
-cdef inline int _scan(
-        Search* s,
-        const DTYPE_t* dist_other,
-        DTYPE_t* mu,
-        size_t* meet) noexcept nogil:
-    """
-    Scan the vertex at the root of the heap, which is not stale, and update
-    the shortest path length mu and the meeting vertex.
-
-    output
-    ======
-    * int : 0 on success, -1 if a memory allocation failed, -2 if a negative
-      edge weight was found
-    """
-    cdef:
-        size_t tail_vert_idx = s.heap.nodes[0].vert
-        DTYPE_t tail_vert_val = s.heap.nodes[0].key
-        size_t idx, edge_end, head_vert_idx, next_vert_idx, next_idx
-        DTYPE_t head_vert_val, candidate
-
-    heap_pop(&s.heap, NULL)
-    if s.heap.size > 0:
-        # adjacency of the next vertex to be scanned, most likely
-        next_vert_idx = s.heap.nodes[0].vert
-        next_idx = s.indptr[next_vert_idx]
-        if next_idx < s.indptr[next_vert_idx + 1]:
-            prefetch_t0(<void*>&s.data[next_idx])
-            prefetch_t0(<void*>&s.dist[s.indices[next_idx]])
-
-    edge_end = s.indptr[tail_vert_idx + 1]
-    for idx in range(s.indptr[tail_vert_idx], edge_end):
-
-        head_vert_idx = s.indices[idx]
-        head_vert_val = tail_vert_val + s.data[idx]
-
-        if head_vert_val < s.dist[head_vert_idx]:
-            if head_vert_val < tail_vert_val:
-                return -2
-            if s.dist[head_vert_idx] == DTYPE_INF:
-                # first visit of the vertex
-                s.touched[s.touched_count] = <cnp.uint32_t>head_vert_idx
-                s.touched_count += 1
-                prefetch_t0(<void*>&s.indptr[head_vert_idx])
-            s.dist[head_vert_idx] = head_vert_val
-            if s.path != NULL:
-                s.path[head_vert_idx] = <cnp.uint32_t>tail_vert_idx
-
-            # insert a new entry
-            if heap_push(
-                    &s.heap, NULL, head_vert_val,
-                    <cnp.uint32_t>head_vert_idx) != 0:
-                return -1
-
-            # path through the head vertex, reached by the other search
-            if dist_other[head_vert_idx] != DTYPE_INF:
-                candidate = head_vert_val + dist_other[head_vert_idx]
-                if candidate < mu[0]:
-                    mu[0] = candidate
-                    meet[0] = head_vert_idx
-
-    return 0
-
-
-cdef int _bidirectional(
-        Search* fwd,
-        Search* bwd,
-        size_t source,
-        size_t target,
-        size_t heap_length,
-        DTYPE_t* length,
-        size_t* meet) noexcept nogil:
-    """
-    Bidirectional Dijkstra's algorithm from a source to a target vertex.
-
-    input
-    =====
-    * Search* fwd : forward search, graph and arrays set
-    * Search* bwd : backward search, graph and arrays set
-    * size_t source : source vertex index
-    * size_t target : target vertex index
-    * size_t heap_length : initial capacity of each heap
-    * DTYPE_t* length : shortest path length (output), DTYPE_INF if the target
-      cannot be reached
-    * size_t* meet : vertex of the shortest path where the two searches meet
-      (output), unchanged if the target cannot be reached
-
-    output
-    ======
-    * int : 0 on success, -1 if a memory allocation failed, -2 if a negative
-      edge weight was found on the way
-    """
-    cdef:
-        DTYPE_t mu = DTYPE_INF
-        int status = 0
-
-    length[0] = DTYPE_INF
-    fwd.heap.base = NULL
-    bwd.heap.base = NULL
-    fwd.touched_count = 0
-    bwd.touched_count = 0
-
-    if source == target:
-        length[0] = 0.0
-        meet[0] = source
-        if fwd.path != NULL:
-            fwd.path[source] = <cnp.uint32_t>source
-        if bwd.path != NULL:
-            bwd.path[target] = <cnp.uint32_t>target
-        return 0
-
-    if _search_init(fwd, source, heap_length) != 0 or \
-            _search_init(bwd, target, heap_length) != 0:
-        _search_free(fwd)
-        _search_free(bwd)
-        return -1
-
-    while True:
-        _skip_stale(fwd)
-        _skip_stale(bwd)
-        # an empty heap has an infinite smallest key: stop
-        if fwd.heap.size == 0 or bwd.heap.size == 0:
-            break
-        if fwd.heap.nodes[0].key + bwd.heap.nodes[0].key >= mu:
-            break
-        if fwd.heap.nodes[0].key <= bwd.heap.nodes[0].key:
-            status = _scan(fwd, bwd.dist, &mu, meet)
-        else:
-            status = _scan(bwd, fwd.dist, &mu, meet)
-        if status != 0:
-            break
-
-    if status == 0:
-        length[0] = mu
-
-    _search_free(fwd)
-    _search_free(bwd)
-
-    return status
+from edsger.core cimport (
+    EDSGER_ERROR_MEMORY, EDSGER_ERROR_NEGATIVE_WEIGHT, EDSGER_OK,
+    edsger_bidirectional_arrays, edsger_bidirectional_dijkstra, edsger_graph)
+from libc.stdint cimport UINT32_MAX, uint32_t
 
 
 cdef class Workspace:
@@ -401,50 +198,50 @@ cdef tuple _run_acquired(
     and the workspace acquired by the caller.
     """
     cdef:
-        Search fwd, bwd
+        edsger_graph csr, csc
+        edsger_bidirectional_arrays arrays
         DTYPE_t length = DTYPE_INF
-        size_t meet = <size_t>vertex_count
+        uint32_t meet = UINT32_MAX
         int status
 
-    fwd.indptr = &csr_indptr[0]
-    fwd.indices = &csr_indices[0]
-    fwd.data = &csr_data[0]
-    fwd.dist = &workspace.dist_fwd[0]
-    fwd.touched = &workspace.touched_fwd[0]
-    fwd.path = NULL
-    bwd.indptr = &csc_indptr[0]
-    bwd.indices = &csc_indices[0]
-    bwd.data = &csc_data[0]
-    bwd.dist = &workspace.dist_bwd[0]
-    bwd.touched = &workspace.touched_bwd[0]
-    bwd.path = NULL
+    csr.vertex_count = <uint32_t>vertex_count
+    csr.edge_count = <uint32_t>csr_indices.shape[0]
+    csr.indptr = <const uint32_t*>&csr_indptr[0]
+    csr.indices = <const uint32_t*>&csr_indices[0]
+    csr.weights = &csr_data[0]
+    csc.vertex_count = <uint32_t>vertex_count
+    csc.edge_count = <uint32_t>csc_indices.shape[0]
+    csc.indptr = <const uint32_t*>&csc_indptr[0]
+    csc.indices = <const uint32_t*>&csc_indices[0]
+    csc.weights = &csc_data[0]
+    arrays.dist_forward = &workspace.dist_fwd[0]
+    arrays.dist_backward = &workspace.dist_bwd[0]
+    arrays.touched_forward = <uint32_t*>&workspace.touched_fwd[0]
+    arrays.touched_backward = <uint32_t*>&workspace.touched_bwd[0]
+    arrays.pred = NULL
+    arrays.succ = NULL
     if path_tracking:
         if workspace.predecessor is None:
             workspace.predecessor = np.empty(vertex_count, dtype=np.uint32)
             workspace.successor = np.empty(vertex_count, dtype=np.uint32)
-        fwd.path = &workspace.predecessor[0]
-        bwd.path = &workspace.successor[0]
+        arrays.pred = <uint32_t*>&workspace.predecessor[0]
+        arrays.succ = <uint32_t*>&workspace.successor[0]
 
     with nogil:
-        status = _bidirectional(
-            &fwd,
-            &bwd,
-            <size_t>source_vert_idx,
-            <size_t>target_vert_idx,
-            <size_t>heap_length,
-            &length,
-            &meet)
+        status = edsger_bidirectional_dijkstra(
+            &csr, &csc, <uint32_t>source_vert_idx, <uint32_t>target_vert_idx,
+            <size_t>heap_length, &arrays, &length, &meet)
 
-    if status == -2:
+    if status == EDSGER_ERROR_NEGATIVE_WEIGHT:
         raise ValueError(
             "negative edge weights are not supported by Dijkstra's algorithm"
         )
-    if status != 0:
+    if status == EDSGER_ERROR_MEMORY:
         raise MemoryError("unable to allocate the priority queue")
+    if status != EDSGER_OK:
+        raise ValueError("the CSR or CSC arrays are not consistent")
 
-    if meet >= <size_t>vertex_count:
-        return length, -1
-    return length, <int>meet
+    return length, -1 if meet == UINT32_MAX else <int>meet
 
 
 # author : Francois Pacull
