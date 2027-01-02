@@ -20,7 +20,8 @@ cimport numpy as cnp
 import numpy as np
 
 from edsger.commons cimport check_indices
-from edsger.union_find cimport uf_find
+from edsger.core cimport EDSGER_ERROR_MEMORY, EDSGER_OK, edsger_kruskal
+from libc.stdint cimport int64_t, uint32_t
 
 
 cpdef cnp.ndarray kruskal(
@@ -58,13 +59,11 @@ cpdef cnp.ndarray kruskal(
     cdef:
         Py_ssize_t edge_count = tails.shape[0]
         Py_ssize_t order_count = order.shape[0]
-        Py_ssize_t i, selected_count = 0, max_selected
-        cnp.int64_t e
-        cnp.uint32_t root_t, root_h
+        Py_ssize_t i
+        uint32_t selected_count = 0
+        int status
         bint bad_order = False
-        cnp.uint32_t[::1] parent
-        cnp.uint32_t[::1] size
-        cnp.int64_t[::1] selected
+        cnp.int64_t[::1] selected_view
 
     # bounds checking is disabled in this module
     if vertex_count < 0:
@@ -88,29 +87,23 @@ cpdef cnp.ndarray kruskal(
             f"the edge positions in order should be in [0, {edge_count})"
         )
 
-    parent = np.arange(vertex_count, dtype=np.uint32)
-    size = np.ones(vertex_count, dtype=np.uint32)
-    max_selected = vertex_count - 1 if vertex_count > 0 else 0
-    selected = np.empty(max_selected, dtype=np.int64)
-
+    if vertex_count == 0:
+        return np.empty(0, dtype=np.int64)
+    selected = np.empty(vertex_count - 1, dtype=np.int64)
+    selected_view = selected
     with nogil:
-        for i in range(order_count):
-            if selected_count == max_selected:
-                break
-            e = order[i]
-            root_t = <cnp.uint32_t>uf_find(&parent[0], tails[e])
-            root_h = <cnp.uint32_t>uf_find(&parent[0], heads[e])
-            if root_t == root_h:
-                continue
-            # union by size: the smaller tree goes under the larger one
-            if size[root_t] < size[root_h]:
-                root_t, root_h = root_h, root_t
-            parent[root_h] = root_t
-            size[root_t] += size[root_h]
-            selected[selected_count] = e
-            selected_count += 1
+        status = edsger_kruskal(
+            <uint32_t>vertex_count, <size_t>order_count,
+            <const uint32_t*>&tails[0], <const uint32_t*>&heads[0],
+            <const int64_t*>&order[0], <int64_t*>&selected_view[0],
+            &selected_count)
+    if status == EDSGER_ERROR_MEMORY:
+        raise MemoryError("unable to allocate the union-find forest")
+    if status != EDSGER_OK:
+        # the arguments have been checked above
+        raise RuntimeError(f"unexpected status of the C core: {status}")
 
-    return np.asarray(selected)[:selected_count].copy()
+    return selected[:selected_count].copy()
 
 
 # author : Francois Pacull

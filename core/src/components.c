@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "edsger.h"
+#include "union_find.h"
 
 #define UNSET UINT32_MAX
 
@@ -12,16 +13,6 @@ static int valid_arguments(const edsger_graph* g, const uint32_t* labels,
     return g != NULL && g->vertex_count > 0 && g->indptr != NULL &&
            (g->edge_count == 0 || g->indices != NULL) && labels != NULL &&
            component_count != NULL;
-}
-
-/* Root of the tree of x in a union-find forest, a root being its own parent,
-   with path halving: each visited vertex is linked to its grandparent. */
-static inline uint32_t find_root(uint32_t* parent, uint32_t x) {
-    while (parent[x] != x) {
-        parent[x] = parent[parent[x]];
-        x = parent[x];
-    }
-    return x;
 }
 
 int edsger_weak_components(const edsger_graph* g, uint32_t* labels,
