@@ -245,7 +245,10 @@ MODULES = [
     "bidirectional_dijkstra",
 ]
 # A* calls asin, see no_finite_math_only.
-NO_FINITE_MATH_MODULES = {"astar"}
+# The NaN checks of the power iterations, and of the graph arrays in commons, need
+# finite math semantics: under -ffinite-math-only, the compiler may assume that
+# there is no NaN
+NO_FINITE_MATH_MODULES = {"astar", "commons", "power_iteration"}
 
 # The C core, without Python. Each C file is compiled into a single module, so
 # that parallel builds do not write the same object file
@@ -271,7 +274,7 @@ def make_extension(name):
     thp = name in THP_MODULES and not is_emscripten()
     compile_args = list(extra_compile_args)
     if name in NO_FINITE_MATH_MODULES:
-        # the same semantics with MSVC
+        # /fp:fast lets MSVC fold the NaN checks (isfinite, x != x) away
         compile_args = [
             "/fp:precise" if arg == "/fp:fast" else arg for arg in compile_args
         ]

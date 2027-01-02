@@ -27,7 +27,10 @@ $(BUILD)/test_sanitized: tests/test_core.c $(SOURCES) $(HEADERS)
 $(BUILD)/test_optimized: tests/test_core.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	cd $(BUILD) && $(CC) $(WARNINGS) -I$(CURDIR)/include -I$(CURDIR)/src \
-		-DUSE_LARGE_PAGES -Ofast -c $(addprefix $(CURDIR)/,$(SOURCES))
+		-DUSE_LARGE_PAGES -Ofast -c \
+		$(addprefix $(CURDIR)/,$(filter-out src/centrality.c,$(SOURCES)))
+	cd $(BUILD) && $(CC) $(WARNINGS) -I$(CURDIR)/include -Ofast \
+		-fno-finite-math-only -c $(CURDIR)/src/centrality.c
 	$(CC) $(WARNINGS) $(CPPFLAGS) -O2 tests/test_core.c \
 		$(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES)) -o $@
 

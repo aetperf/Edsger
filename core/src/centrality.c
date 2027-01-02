@@ -1,9 +1,16 @@
 /* PageRank, HITS and Katz centrality by power iteration: see edsger.h. */
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "edsger.h"
+
+/* The compiler may then remove the detection of the NaN and infinite values,
+   even if it is done on the bits. */
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+#error "this file needs -fno-finite-math-only"
+#endif
 
 /* above this change between two iterations, they are diverging */
 #define DIVERGENCE 1.0e300
@@ -19,27 +26,14 @@ static size_t vector_size(const edsger_graph* g) {
     return n > SIZE_MAX / sizeof(double) ? 0 : n * sizeof(double);
 }
 
-/* Whether x is neither infinite nor NaN. The bits are tested, not the value:
-   with -ffinite-math-only, the compiler may remove a test like isfinite. */
-static int is_finite(double x) {
-    uint64_t bits;
-    memcpy(&bits, &x, sizeof(bits));
-    return (bits & UINT64_C(0x7ff0000000000000)) !=
-           UINT64_C(0x7ff0000000000000);
-}
-
 /* What to do after an iteration which changed the vector by `change` */
 typedef enum { CONVERGED, CONTINUE, DIVERGED } step;
 
 static step next_step(double change, double tol) {
-    /* first: a comparison with NaN is not reliable with -ffinite-math-only */
-    if (!is_finite(change)) {
+    if (!isfinite(change) || change > DIVERGENCE) {
         return DIVERGED;
     }
-    if (change < tol) {
-        return CONVERGED;
-    }
-    return change > DIVERGENCE ? DIVERGED : CONTINUE;
+    return change < tol ? CONVERGED : CONTINUE;
 }
 
 static double absolute(double x) {

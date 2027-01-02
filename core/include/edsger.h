@@ -17,6 +17,9 @@
  * GCC needs -ffinite-math-only and -fno-signed-zeros, in addition to -O2 or
  * -O3, to compile the heap without branches: Dijkstra is about 25% slower
  * without them. They are part of -Ofast. Clang does not need them.
+ *
+ * centrality.c must be compiled with -fno-finite-math-only if -Ofast or
+ * -ffast-math is used (/fp:precise with MSVC): it detects NaN values.
  */
 
 #ifndef EDSGER_H
