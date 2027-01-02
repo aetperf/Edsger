@@ -4,7 +4,8 @@
 # with the sanitizers, then with the optimizations of the Python package.
 
 SOURCES = src/graph.c src/dijkstra.c src/dijkstra_deckey.c src/bfs.c \
-	src/bellman_ford.c src/components.c
+	src/bellman_ford.c src/components.c \
+	src/centrality.c
 HEADERS = $(wildcard include/*.h src/*.h)
 WARNINGS = -std=c99 -Wall -Wextra -pedantic -Werror
 CPPFLAGS = -Iinclude -Isrc -DUSE_LARGE_PAGES
@@ -26,7 +27,10 @@ $(BUILD)/test_sanitized: tests/test_core.c $(SOURCES) $(HEADERS)
 $(BUILD)/test_optimized: tests/test_core.c $(SOURCES) $(HEADERS)
 	@mkdir -p $(BUILD)
 	cd $(BUILD) && $(CC) $(WARNINGS) -I$(CURDIR)/include -I$(CURDIR)/src \
-		-DUSE_LARGE_PAGES -Ofast -c $(addprefix $(CURDIR)/,$(SOURCES))
+		-DUSE_LARGE_PAGES -Ofast -c \
+		$(addprefix $(CURDIR)/,$(filter-out src/centrality.c,$(SOURCES)))
+	cd $(BUILD) && $(CC) $(WARNINGS) -I$(CURDIR)/include -Ofast \
+		-fno-finite-math-only -c $(CURDIR)/src/centrality.c
 	$(CC) $(WARNINGS) $(CPPFLAGS) -O2 tests/test_core.c \
 		$(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES)) -o $@
 

@@ -245,9 +245,10 @@ MODULES = [
     "bidirectional_dijkstra",
 ]
 # A* calls asin, see no_finite_math_only.
-# The NaN checks of the power iterations need finite math semantics: under
-# -ffinite-math-only, the compiler may assume that x != x is always false
-NO_FINITE_MATH_MODULES = {"astar", "power_iteration"}
+# The NaN checks of the power iterations, and of the graph arrays in commons, need
+# finite math semantics: under -ffinite-math-only, the compiler may assume that
+# there is no NaN
+NO_FINITE_MATH_MODULES = {"astar", "commons", "power_iteration"}
 
 # The C core, without Python. Each C file is compiled into a single module, so
 # that parallel builds do not write the same object file
@@ -258,6 +259,7 @@ CORE_SOURCES = {
     "bfs": ["core/src/bfs.c"],
     "bellman_ford": ["core/src/bellman_ford.c"],
     "components_core": ["core/src/components.c"],
+    "power_iteration": ["core/src/centrality.c"],
 }
 CORE_INCLUDE_DIRS = ["core/include", "core/src"]
 CORE_HEADERS = sorted(glob.glob("core/include/*.h") + glob.glob("core/src/*.h"))

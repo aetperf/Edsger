@@ -19,6 +19,7 @@ cdef extern from "edsger.h" nogil:
     const int EDSGER_ERROR_POINTER_ORDER
     const int EDSGER_ERROR_INDEX
     const int EDSGER_ERROR_NAN_WEIGHT
+    const int EDSGER_ERROR_CONVERGENCE
 
     ctypedef struct edsger_graph:
         uint32_t vertex_count
@@ -57,6 +58,24 @@ cdef extern from "edsger.h" nogil:
 
     int edsger_strong_components(
         const edsger_graph* g, uint32_t* labels, uint32_t* component_count)
+
+    int edsger_pagerank(
+        const edsger_graph* csc, const double* inv_out_weight,
+        const double* teleport, const double* dangling, const double* start,
+        double damping, double tol, uint32_t max_iterations,
+        edsger_stop_fn stop, void* stop_data, double* rank,
+        uint32_t* iterations)
+
+    int edsger_hits(
+        const edsger_graph* csr, const edsger_graph* csc, const double* start,
+        double tol, uint32_t max_iterations, edsger_stop_fn stop,
+        void* stop_data, double* hubs, double* authorities,
+        uint32_t* iterations)
+
+    int edsger_katz(
+        const edsger_graph* csc, double alpha, const double* beta, double tol,
+        uint32_t max_iterations, edsger_stop_fn stop, void* stop_data,
+        double* centrality, uint32_t* iterations)
 
 
 # author : Francois Pacull

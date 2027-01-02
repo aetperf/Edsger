@@ -6,15 +6,15 @@
 # cython: initializedcheck=False
 
 """
-Power iterations for the centrality measures: PageRank, HITS and Katz.
+Power iterations for the centrality measures: PageRank, HITS and Katz. They are
+in the C core (core/src/centrality.c).
 
 The graph is given in CSC format (pull-based iterations: each vertex sums the
 values of its predecessors) and, for HITS, also in CSR format.
 
 The iteration count is returned with the result: it is -1 if the iterations
 did not converge within `max_iter` iterations, or stopped early because they
-diverge or produce NaN values. This module is compiled without
--ffinite-math-only (see setup.py), so that the NaN tests are reliable.
+diverge or produce NaN values.
 
 cpdef functions:
 
@@ -30,12 +30,12 @@ cpdef functions:
 cimport numpy as cnp
 
 import numpy as np
-from libc.math cimport isfinite
 
 from edsger.commons cimport check_indices, check_pointers
-
-# above this L1 change between two iterations, the iterations are diverging
-cdef double DIVERGENCE = 1.0e300
+from edsger.core cimport (
+    EDSGER_ERROR_CONVERGENCE, EDSGER_ERROR_MEMORY, EDSGER_OK, edsger_graph,
+    edsger_hits, edsger_katz, edsger_pagerank)
+from libc.stdint cimport uint32_t
 
 
 cdef int _check_compressed(
@@ -82,6 +82,33 @@ cdef int _check_iteration_arguments(double tol, int max_iter) except -1:
     if max_iter < 1:
         raise ValueError(f"max_iter should be at least 1, got {max_iter}")
     return 0
+
+
+cdef edsger_graph _graph(
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        cnp.float64_t[::1] data,
+        bint weighted) noexcept:
+    """The graph as an argument of the C core, from checked arrays."""
+    cdef edsger_graph graph
+    graph.vertex_count = <uint32_t>(indptr.shape[0] - 1)
+    graph.edge_count = <uint32_t>indices.shape[0]
+    graph.indptr = <const uint32_t*>&indptr[0]
+    graph.indices = <const uint32_t*>&indices[0]
+    graph.weights = &data[0] if weighted else NULL
+    return graph
+
+
+cdef int _iteration_count(int status, uint32_t iterations) except -2:
+    """Iteration count, or -1 if not converged, from the status of the core."""
+    if status == EDSGER_OK:
+        return <int>iterations
+    if status == EDSGER_ERROR_CONVERGENCE:
+        return -1
+    if status == EDSGER_ERROR_MEMORY:
+        raise MemoryError("unable to allocate the work arrays")
+    # the arguments have been checked before
+    raise RuntimeError(f"unexpected status of the C core: {status}")
 
 
 cpdef tuple pagerank_csc(
@@ -138,14 +165,10 @@ cpdef tuple pagerank_csc(
     """
     cdef:
         Py_ssize_t vertex_count = csc_indptr.shape[0] - 1
-        Py_ssize_t u, v, k
-        int it, n_iter = -1
-        double s, dangling_sum, err, d
-        double one_minus_damping = 1.0 - damping
+        edsger_graph graph
+        uint32_t iterations = 0
+        int status
         cnp.float64_t[::1] x
-        cnp.float64_t[::1] x_new
-        cnp.float64_t[::1] y
-        cnp.float64_t[::1] tmp
 
     # bounds checking is disabled in this module
     _check_compressed(csc_indptr, csc_indices, csc_data, weighted, vertex_count)
@@ -157,62 +180,16 @@ cpdef tuple pagerank_csc(
     if not (0.0 <= damping <= 1.0):
         raise ValueError(f"damping should be in [0, 1], got {damping}")
 
-    x = np.array(x0, dtype=np.float64, copy=True)
-    x_new = np.empty(vertex_count, dtype=np.float64)
-    y = np.empty(vertex_count, dtype=np.float64)
-
+    values = np.empty(vertex_count, dtype=np.float64)
+    x = values
+    graph = _graph(csc_indptr, csc_indices, csc_data, weighted)
     with nogil:
-        for it in range(max_iter):
-            # contribution of each vertex to its successors
-            dangling_sum = 0.0
-            for u in range(vertex_count):
-                y[u] = x[u] * inv_out_weight[u]
-                if inv_out_weight[u] == 0.0:
-                    dangling_sum = dangling_sum + x[u]
-            # pull from the predecessors
-            err = 0.0
-            for v in range(vertex_count):
-                s = 0.0
-                if weighted:
-                    for k in range(<Py_ssize_t>csc_indptr[v],
-                                   <Py_ssize_t>csc_indptr[v + 1]):
-                        s = s + y[csc_indices[k]] * csc_data[k]
-                else:
-                    for k in range(<Py_ssize_t>csc_indptr[v],
-                                   <Py_ssize_t>csc_indptr[v + 1]):
-                        s = s + y[csc_indices[k]]
-                s = (damping * (s + dangling_sum * dangling_weights[v])
-                     + one_minus_damping * teleport[v])
-                d = s - x[v]
-                err = err + (d if d >= 0.0 else -d)
-                x_new[v] = s
-            tmp = x
-            x = x_new
-            x_new = tmp
-            if err < tol:
-                n_iter = it + 1
-                break
-            if not isfinite(err) or err > DIVERGENCE:
-                # diverging, or NaN values: stop instead of running until
-                # max_iter (both comparisons with tol and DIVERGENCE are false
-                # for NaN)
-                break
+        status = edsger_pagerank(
+            &graph, &inv_out_weight[0], &teleport[0], &dangling_weights[0],
+            &x0[0], damping, tol, <uint32_t>max_iter, NULL, NULL, &x[0],
+            &iterations)
 
-    return np.asarray(x), n_iter
-
-
-cdef inline void _scale_by_max(cnp.float64_t[::1] x) noexcept nogil:
-    """Divide x by its largest element, if it is positive."""
-    cdef:
-        Py_ssize_t i, n = x.shape[0]
-        double m = 0.0
-    for i in range(n):
-        if x[i] > m:
-            m = x[i]
-    if m > 0.0:
-        m = 1.0 / m
-        for i in range(n):
-            x[i] = x[i] * m
+    return values, _iteration_count(status, iterations)
 
 
 cpdef tuple hits_csr_csc(
@@ -264,13 +241,12 @@ cpdef tuple hits_csr_csc(
     """
     cdef:
         Py_ssize_t vertex_count = csr_indptr.shape[0] - 1
-        Py_ssize_t u, v, k
-        int it, n_iter = -1
-        double s, err, d
+        edsger_graph csr
+        edsger_graph csc
+        uint32_t iterations = 0
+        int status
         cnp.float64_t[::1] h
-        cnp.float64_t[::1] h_last
         cnp.float64_t[::1] a
-        cnp.float64_t[::1] tmp
 
     # bounds checking is disabled in this module
     _check_compressed(csr_indptr, csr_indices, csr_data, weighted, vertex_count)
@@ -280,52 +256,18 @@ cpdef tuple hits_csr_csc(
     _check_vector(h0, "h0", vertex_count)
     _check_iteration_arguments(tol, max_iter)
 
-    h = np.array(h0, dtype=np.float64, copy=True)
-    h_last = np.empty(vertex_count, dtype=np.float64)
-    a = np.empty(vertex_count, dtype=np.float64)
-
+    hubs = np.empty(vertex_count, dtype=np.float64)
+    authorities = np.empty(vertex_count, dtype=np.float64)
+    h = hubs
+    a = authorities
+    csr = _graph(csr_indptr, csr_indices, csr_data, weighted)
+    csc = _graph(csc_indptr, csc_indices, csc_data, weighted)
     with nogil:
-        for it in range(max_iter):
-            tmp = h_last
-            h_last = h
-            h = tmp
-            # authorities: pull the hub values of the predecessors
-            for v in range(vertex_count):
-                s = 0.0
-                if weighted:
-                    for k in range(<Py_ssize_t>csc_indptr[v],
-                                   <Py_ssize_t>csc_indptr[v + 1]):
-                        s = s + h_last[csc_indices[k]] * csc_data[k]
-                else:
-                    for k in range(<Py_ssize_t>csc_indptr[v],
-                                   <Py_ssize_t>csc_indptr[v + 1]):
-                        s = s + h_last[csc_indices[k]]
-                a[v] = s
-            # hubs: pull the authority values of the successors
-            for u in range(vertex_count):
-                s = 0.0
-                if weighted:
-                    for k in range(<Py_ssize_t>csr_indptr[u],
-                                   <Py_ssize_t>csr_indptr[u + 1]):
-                        s = s + a[csr_indices[k]] * csr_data[k]
-                else:
-                    for k in range(<Py_ssize_t>csr_indptr[u],
-                                   <Py_ssize_t>csr_indptr[u + 1]):
-                        s = s + a[csr_indices[k]]
-                h[u] = s
-            _scale_by_max(h)
-            _scale_by_max(a)
-            err = 0.0
-            for u in range(vertex_count):
-                d = h[u] - h_last[u]
-                err = err + (d if d >= 0.0 else -d)
-            if err < tol:
-                n_iter = it + 1
-                break
-            if not isfinite(err):
-                break
+        status = edsger_hits(
+            &csr, &csc, &h0[0], tol, <uint32_t>max_iter, NULL, NULL, &h[0],
+            &a[0], &iterations)
 
-    return np.asarray(h), np.asarray(a), n_iter
+    return hubs, authorities, _iteration_count(status, iterations)
 
 
 cpdef tuple katz_csc(
@@ -373,51 +315,25 @@ cpdef tuple katz_csc(
     """
     cdef:
         Py_ssize_t vertex_count = csc_indptr.shape[0] - 1
-        Py_ssize_t v, k
-        int it, n_iter = -1
-        double s, err, d
+        edsger_graph graph
+        uint32_t iterations = 0
+        int status
         cnp.float64_t[::1] x
-        cnp.float64_t[::1] x_new
-        cnp.float64_t[::1] tmp
 
     # bounds checking is disabled in this module
     _check_compressed(csc_indptr, csc_indices, csc_data, weighted, vertex_count)
     _check_vector(beta, "beta", vertex_count)
     _check_iteration_arguments(tol, max_iter)
 
-    x = np.zeros(vertex_count, dtype=np.float64)
-    x_new = np.empty(vertex_count, dtype=np.float64)
-
+    values = np.empty(vertex_count, dtype=np.float64)
+    x = values
+    graph = _graph(csc_indptr, csc_indices, csc_data, weighted)
     with nogil:
-        for it in range(max_iter):
-            err = 0.0
-            for v in range(vertex_count):
-                s = 0.0
-                if weighted:
-                    for k in range(<Py_ssize_t>csc_indptr[v],
-                                   <Py_ssize_t>csc_indptr[v + 1]):
-                        s = s + x[csc_indices[k]] * csc_data[k]
-                else:
-                    for k in range(<Py_ssize_t>csc_indptr[v],
-                                   <Py_ssize_t>csc_indptr[v + 1]):
-                        s = s + x[csc_indices[k]]
-                s = alpha * s + beta[v]
-                d = s - x[v]
-                err = err + (d if d >= 0.0 else -d)
-                x_new[v] = s
-            tmp = x
-            x = x_new
-            x_new = tmp
-            if err < tol:
-                n_iter = it + 1
-                break
-            if not isfinite(err) or err > DIVERGENCE:
-                # diverging, or NaN values: stop instead of running until
-                # max_iter (both comparisons with tol and DIVERGENCE are false
-                # for NaN)
-                break
+        status = edsger_katz(
+            &graph, alpha, &beta[0], tol, <uint32_t>max_iter, NULL, NULL,
+            &x[0], &iterations)
 
-    return np.asarray(x), n_iter
+    return values, _iteration_count(status, iterations)
 
 
 # author : Francois Pacull
