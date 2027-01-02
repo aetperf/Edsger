@@ -4,7 +4,7 @@
 # with the sanitizers, then with the optimizations of the Python package.
 
 SOURCES = src/graph.c src/dijkstra.c src/dijkstra_deckey.c src/bfs.c \
-	src/bellman_ford.c
+	src/bellman_ford.c src/components.c
 HEADERS = $(wildcard include/*.h src/*.h)
 WARNINGS = -std=c99 -Wall -Wextra -pedantic -Werror
 CPPFLAGS = -Iinclude -Isrc -DUSE_LARGE_PAGES

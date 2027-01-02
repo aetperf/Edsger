@@ -52,6 +52,12 @@ cdef extern from "edsger.h" nogil:
     int edsger_has_negative_cycle(
         const edsger_graph* g, const double* dist, int* found)
 
+    int edsger_weak_components(
+        const edsger_graph* g, uint32_t* labels, uint32_t* component_count)
+
+    int edsger_strong_components(
+        const edsger_graph* g, uint32_t* labels, uint32_t* component_count)
+
 
 # author : Francois Pacull
 # copyright : Architecture & Performance

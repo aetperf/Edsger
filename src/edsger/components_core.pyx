@@ -6,7 +6,8 @@
 # cython: initializedcheck=False
 
 """
-Connected components of a directed graph.
+Connected components of a directed graph, computed by the C core
+(core/src/components.c).
 
 Both functions take the graph in CSR format and return a component label per
 vertex, with the components numbered from 0 in the order of their smallest
@@ -25,10 +26,47 @@ cpdef functions:
 cimport numpy as cnp
 
 from edsger.commons cimport check_graph_arguments
-from edsger.union_find cimport uf_find
+from edsger.core cimport (
+    EDSGER_ERROR_MEMORY, EDSGER_OK, edsger_graph, edsger_strong_components,
+    edsger_weak_components)
+from libc.stdint cimport uint32_t
 import numpy as np
 
-cdef cnp.uint32_t UNSET = 0xFFFFFFFF
+ctypedef int (*components_fn)(
+    const edsger_graph*, uint32_t*, uint32_t*) noexcept nogil
+
+
+cdef tuple _run(
+        components_fn compute,
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        int vertex_count):
+    """Check the arguments, allocate the labels and call the C core."""
+    cdef:
+        cnp.uint32_t[::1] labels
+        edsger_graph graph
+        uint32_t n_components = 0
+        int status
+
+    # bounds checking is disabled in this module
+    check_graph_arguments(indptr, indices, -1, 0, vertex_count)
+
+    labels_array = np.empty(vertex_count, dtype=np.uint32)
+    labels = labels_array
+    graph.vertex_count = <uint32_t>vertex_count
+    graph.edge_count = <uint32_t>indices.shape[0]
+    graph.indptr = <const uint32_t*>&indptr[0]
+    graph.indices = <const uint32_t*>&indices[0]
+    graph.weights = NULL
+
+    with nogil:
+        status = compute(&graph, <uint32_t*>&labels[0], &n_components)
+    if status == EDSGER_ERROR_MEMORY:
+        raise MemoryError("unable to allocate the work arrays")
+    if status != EDSGER_OK:
+        # the arguments have been checked above
+        raise RuntimeError(f"unexpected status of the C core: {status}")
+    return labels_array, <int>n_components
 
 
 cpdef tuple weak_components_csr(
@@ -60,46 +98,7 @@ cpdef tuple weak_components_csr(
     n_components : int
         Number of components.
     """
-
-    cdef:
-        size_t vert_idx, edge_idx, root, other_root
-        size_t n_vertices = <size_t>vertex_count
-        size_t n_components = 0
-        cnp.uint32_t[::1] parent
-        cnp.uint32_t[::1] labels
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(csr_indptr, csr_indices, -1, 0, vertex_count)
-
-    parent = np.arange(vertex_count, dtype=np.uint32)
-    labels = np.empty(vertex_count, dtype=np.uint32)
-
-    with nogil:
-        for vert_idx in range(n_vertices):
-            root = uf_find(&parent[0], vert_idx)
-            for edge_idx in range(<size_t>csr_indptr[vert_idx],
-                                  <size_t>csr_indptr[vert_idx + 1]):
-                other_root = uf_find(&parent[0], <size_t>csr_indices[edge_idx])
-                if other_root == root:
-                    continue
-                # the root of the merged tree is the smaller one
-                if other_root < root:
-                    parent[root] = <cnp.uint32_t>other_root
-                    root = other_root
-                else:
-                    parent[other_root] = <cnp.uint32_t>root
-
-        # each root is the smallest vertex of its component, and comes before
-        # the other vertices of its component
-        for vert_idx in range(n_vertices):
-            root = uf_find(&parent[0], vert_idx)
-            if root == vert_idx:
-                labels[vert_idx] = <cnp.uint32_t>n_components
-                n_components += 1
-            else:
-                labels[vert_idx] = labels[root]
-
-    return np.asarray(labels), <int>n_components
+    return _run(edsger_weak_components, csr_indptr, csr_indices, vertex_count)
 
 
 cpdef tuple strong_components_csr(
@@ -132,111 +131,7 @@ cpdef tuple strong_components_csr(
     n_components : int
         Number of components.
     """
-
-    cdef:
-        size_t start_vert_idx, vert_idx, next_vert_idx, parent_vert_idx
-        size_t edge_idx, edge_end, label_idx
-        size_t n_vertices = <size_t>vertex_count
-        # visit index of the next discovered vertex, starting from 1: 0 means
-        # undiscovered
-        size_t index = 1
-        # label of the next completed component, decreasing from n_vertices:
-        # always larger than the visit index of the vertices in progress
-        size_t component = n_vertices
-        size_t n_components, new_label = 0
-        # depth-first search stack in stack[:dfs_top], stack of the visited
-        # vertices waiting for their component in stack[scc_top:]: a vertex is
-        # in one of them at most
-        size_t dfs_top, scc_top = n_vertices
-        bint descended
-        cnp.uint32_t[::1] rindex
-        cnp.uint32_t[::1] stack
-        cnp.uint32_t[::1] stack_edge
-        cnp.int8_t[::1] is_root
-
-    # bounds checking is disabled in this module
-    check_graph_arguments(csr_indptr, csr_indices, -1, 0, vertex_count)
-
-    rindex = np.zeros(vertex_count, dtype=np.uint32)
-    stack = np.empty(vertex_count, dtype=np.uint32)
-    stack_edge = np.empty(vertex_count, dtype=np.uint32)
-    is_root = np.empty(vertex_count, dtype=np.int8)
-
-    with nogil:
-        for start_vert_idx in range(n_vertices):
-            if rindex[start_vert_idx] != 0:
-                continue
-
-            stack[0] = <cnp.uint32_t>start_vert_idx
-            stack_edge[0] = csr_indptr[start_vert_idx]
-            dfs_top = 1
-            rindex[start_vert_idx] = <cnp.uint32_t>index
-            index += 1
-            is_root[start_vert_idx] = 1
-
-            while dfs_top > 0:
-                vert_idx = <size_t>stack[dfs_top - 1]
-                edge_idx = <size_t>stack_edge[dfs_top - 1]
-                edge_end = <size_t>csr_indptr[vert_idx + 1]
-
-                descended = False
-                while edge_idx < edge_end:
-                    next_vert_idx = <size_t>csr_indices[edge_idx]
-                    edge_idx += 1
-                    if rindex[next_vert_idx] == 0:
-                        # visit the neighbour, then resume from the next edge
-                        stack_edge[dfs_top - 1] = <cnp.uint32_t>edge_idx
-                        stack[dfs_top] = <cnp.uint32_t>next_vert_idx
-                        stack_edge[dfs_top] = csr_indptr[next_vert_idx]
-                        dfs_top += 1
-                        rindex[next_vert_idx] = <cnp.uint32_t>index
-                        index += 1
-                        is_root[next_vert_idx] = 1
-                        descended = True
-                        break
-                    if rindex[next_vert_idx] < rindex[vert_idx]:
-                        rindex[vert_idx] = rindex[next_vert_idx]
-                        is_root[vert_idx] = 0
-                if descended:
-                    continue
-
-                # all the edges of the vertex are scanned
-                dfs_top -= 1
-                if is_root[vert_idx]:
-                    # the vertex and the vertices visited after it that are
-                    # still waiting form a component
-                    index -= 1
-                    while (scc_top < n_vertices
-                           and rindex[vert_idx] <= rindex[stack[scc_top]]):
-                        rindex[stack[scc_top]] = <cnp.uint32_t>component
-                        scc_top += 1
-                        index -= 1
-                    rindex[vert_idx] = <cnp.uint32_t>component
-                    component -= 1
-                else:
-                    scc_top -= 1
-                    stack[scc_top] = <cnp.uint32_t>vert_idx
-
-                # back to the parent vertex
-                if dfs_top > 0:
-                    parent_vert_idx = <size_t>stack[dfs_top - 1]
-                    if rindex[vert_idx] < rindex[parent_vert_idx]:
-                        rindex[parent_vert_idx] = rindex[vert_idx]
-                        is_root[parent_vert_idx] = 0
-
-        # the component labels are in [component + 1, n_vertices]: renumber
-        # them in the order of the smallest vertex of each component, in place
-        n_components = n_vertices - component
-        for label_idx in range(n_components):
-            stack_edge[label_idx] = UNSET
-        for vert_idx in range(n_vertices):
-            label_idx = <size_t>rindex[vert_idx] - component - 1
-            if stack_edge[label_idx] == UNSET:
-                stack_edge[label_idx] = <cnp.uint32_t>new_label
-                new_label += 1
-            rindex[vert_idx] = stack_edge[label_idx]
-
-    return np.asarray(rindex), <int>n_components
+    return _run(edsger_strong_components, csr_indptr, csr_indices, vertex_count)
 
 
 # author : Francois Pacull
