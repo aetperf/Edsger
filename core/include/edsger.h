@@ -144,6 +144,24 @@ int edsger_bellman_ford(const edsger_graph* g, uint32_t origin,
 int edsger_has_negative_cycle(const edsger_graph* g, const double* dist,
                               int* found);
 
+/*
+ * Connected components, with the CSR or the CSC arrays. The weights are not
+ * used.
+ *
+ * - labels: component of each vertex (output, vertex_count elements). The
+ *   components are numbered from 0 in the order of their smallest vertex.
+ * - component_count: number of components (output).
+ *
+ * Two vertices are in the same weak component if there is a path between them
+ * when the edge directions are ignored, and in the same strong component if
+ * there is a path from each one to the other.
+ */
+int edsger_weak_components(const edsger_graph* g, uint32_t* labels,
+                           uint32_t* component_count);
+
+int edsger_strong_components(const edsger_graph* g, uint32_t* labels,
+                             uint32_t* component_count);
+
 #ifdef __cplusplus
 }
 #endif

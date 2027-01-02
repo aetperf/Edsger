@@ -317,6 +317,99 @@ static void test_bellman_ford(void) {
           EDSGER_ERROR_ARGUMENT);
 }
 
+typedef int (*components_fn)(const edsger_graph*, uint32_t*, uint32_t*);
+
+/* Against the reachability matrix, on small random graphs */
+static void test_random_components(components_fn components, int strong) {
+    enum { N = 40 };
+    static uint8_t reach[N][N];
+    uint32_t seed;
+
+    for (seed = 1; seed <= 200; seed++) {
+        uint32_t m = seed % 80, state = seed, count = 0, expected_count = 0;
+        uint32_t indptr[N + 1] = {0}, indices[80], tails[80];
+        uint32_t labels[N], expected[N];
+        edsger_graph g = {N, 0, NULL, NULL, NULL};
+        uint32_t i, j, k, position = 0;
+
+        memset(reach, 0, sizeof(reach));
+        for (k = 0; k < m; k++) {
+            tails[k] = next_random(&state) % N;
+        }
+        for (i = 0; i < N; i++) {
+            reach[i][i] = 1;
+            for (k = 0; k < m; k++) {
+                if (tails[k] == i) {
+                    j = next_random(&state) % N;
+                    indices[position++] = j;
+                    reach[i][j] = 1;
+                    if (!strong) {
+                        reach[j][i] = 1;
+                    }
+                }
+            }
+            indptr[i + 1] = position;
+        }
+        for (k = 0; k < N; k++) {
+            for (i = 0; i < N; i++) {
+                for (j = 0; j < N; j++) {
+                    reach[i][j] |= reach[i][k] & reach[k][j];
+                }
+            }
+        }
+        for (i = 0; i < N; i++) {
+            for (j = 0; j < i && !(reach[i][j] && reach[j][i]); j++) {
+            }
+            expected[i] = j < i ? expected[j] : expected_count++;
+        }
+        g.edge_count = m;
+        g.indptr = indptr;
+        g.indices = indices;
+        CHECK(components(&g, labels, &count) == EDSGER_OK);
+        CHECK(count == expected_count);
+        CHECK(memcmp(labels, expected, sizeof(labels)) == 0);
+    }
+}
+
+static void test_components(components_fn components, int strong) {
+    enum { LARGE = 1000000 };
+    uint32_t* indptr = malloc((LARGE + 1) * sizeof(uint32_t));
+    uint32_t* indices = malloc(LARGE * sizeof(uint32_t));
+    uint32_t* labels = malloc(LARGE * sizeof(uint32_t));
+    edsger_graph g = {LARGE, LARGE, NULL, NULL, NULL};
+    uint32_t i, count = 0;
+
+    if (!indptr || !indices || !labels) {
+        printf("out of memory\n");
+        exit(1);
+    }
+    test_random_components(components, strong);
+
+    /* a cycle, then a path: as deep as the graph is large */
+    for (i = 0; i < LARGE; i++) {
+        indptr[i] = i;
+        indices[i] = (i + 1) % LARGE;
+    }
+    indptr[LARGE] = LARGE;
+    g.indptr = indptr;
+    g.indices = indices;
+    CHECK(components(&g, labels, &count) == EDSGER_OK);
+    CHECK(count == 1 && labels[0] == 0 && labels[LARGE - 1] == 0);
+    indptr[LARGE] = g.edge_count = LARGE - 1;
+    CHECK(components(&g, labels, &count) == EDSGER_OK);
+    CHECK(count == (strong ? LARGE : 1));
+    CHECK(labels[LARGE - 1] == (strong ? LARGE - 1 : 0));
+
+    CHECK(components(NULL, labels, &count) == EDSGER_ERROR_ARGUMENT);
+    CHECK(components(&g, NULL, &count) == EDSGER_ERROR_ARGUMENT);
+    CHECK(components(&g, labels, NULL) == EDSGER_ERROR_ARGUMENT);
+    g.indices = NULL;
+    CHECK(components(&g, labels, &count) == EDSGER_ERROR_ARGUMENT);
+    free(indptr);
+    free(indices);
+    free(labels);
+}
+
 int main(void) {
     const dijkstra_fn variants[] = {edsger_dijkstra, edsger_dijkstra_deckey};
     int i;
@@ -332,6 +425,8 @@ int main(void) {
     }
     test_bfs();
     test_bellman_ford();
+    test_components(edsger_weak_components, 0);
+    test_components(edsger_strong_components, 1);
     test_check_graph();
     test_status_message();
     if (failures == 0) {
