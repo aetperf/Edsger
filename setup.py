@@ -255,6 +255,8 @@ CORE_SOURCES = {
     "commons": ["core/src/graph.c"],
     "dijkstra": ["core/src/dijkstra_deckey.c"],
     "dijkstra_nodec": ["core/src/dijkstra.c"],
+    "bfs": ["core/src/bfs.c"],
+    "bellman_ford": ["core/src/bellman_ford.c"],
 }
 CORE_INCLUDE_DIRS = ["core/include", "core/src"]
 CORE_HEADERS = sorted(glob.glob("core/include/*.h") + glob.glob("core/src/*.h"))
