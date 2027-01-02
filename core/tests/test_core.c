@@ -211,7 +211,7 @@ static void test_check_graph(void) {
 
 static void test_status_message(void) {
     int status;
-    for (status = EDSGER_ERROR_STOPPED; status <= EDSGER_OK; status++) {
+    for (status = EDSGER_ERROR_CONVERGENCE; status <= EDSGER_OK; status++) {
         CHECK(strcmp(edsger_status_message(status), "unknown status") != 0);
     }
     CHECK(strcmp(edsger_status_message(1), "unknown status") == 0);
@@ -410,6 +410,118 @@ static void test_components(components_fn components, int strong) {
     free(labels);
 }
 
+static int close_to(const double* x, const double* expected, int n) {
+    int i;
+    for (i = 0; i < n; i++) {
+        if (!(x[i] - expected[i] < 1e-9 && expected[i] - x[i] < 1e-9)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void test_centrality(void) {
+    /* 0 -> 1, 1 -> 2, 2 -> 0, 2 -> 1, then 3 alone */
+    const uint32_t csr_indptr[] = {0, 1, 2, 4, 4};
+    const uint32_t csr_indices[] = {1, 2, 0, 1};
+    const uint32_t csc_indptr[] = {0, 1, 3, 4, 4};
+    const uint32_t csc_indices[] = {2, 0, 2, 1};
+    const double ones[] = {1.0, 1.0, 1.0, 1.0};
+    const double third[] = {1.0 / 3, 1.0 / 3, 1.0 / 3, 0.0};
+    const double inverse[] = {1.0, 1.0, 0.5, 0.0};
+    const double beta[] = {1.0, 1.0, 1.0, 0.0};
+    edsger_graph csr = {4, 4, NULL, NULL, NULL};
+    edsger_graph csc = {4, 4, NULL, NULL, NULL};
+    double x[4], y[4], expected[4], residual[4], nan_start[4], bad_weights[4];
+    const uint64_t nan_bits = UINT64_C(0x7ff8000000000000);
+    uint32_t count = 0;
+    int weighted, calls;
+
+    csr.indptr = csr_indptr;
+    csr.indices = csr_indices;
+    csc.indptr = csc_indptr;
+    csc.indices = csc_indices;
+    for (weighted = 0; weighted < 2; weighted++) {
+        csr.weights = csc.weights = weighted ? ones : NULL;
+
+        /* fixed point of each iteration */
+        CHECK(edsger_pagerank(&csc, inverse, third, third, third, 0.85, 1e-12,
+                              1000, NULL, NULL, x, &count) == EDSGER_OK);
+        CHECK(count > 1 && count < 1000);
+        residual[0] = 0.85 * x[2] / 2 + 0.05;
+        residual[1] = 0.85 * (x[0] + x[2] / 2) + 0.05;
+        residual[2] = 0.85 * x[1] + 0.05;
+        residual[3] = 0.0;
+        CHECK(close_to(x, residual, 4));
+        expected[0] = x[0] + x[1] + x[2];
+        residual[0] = 1.0;
+        CHECK(close_to(expected, residual, 1));
+
+        CHECK(edsger_katz(&csc, 0.1, beta, 1e-12, 1000, NULL, NULL, x,
+                          &count) == EDSGER_OK);
+        residual[0] = 0.1 * x[2] + 1;
+        residual[1] = 0.1 * (x[0] + x[2]) + 1;
+        residual[2] = 0.1 * x[1] + 1;
+        residual[3] = 0.0;
+        CHECK(close_to(x, residual, 4));
+        /* alpha is too large */
+        CHECK(edsger_katz(&csc, 5.0, beta, 1e-12, 100000, NULL, NULL, x,
+                          &count) == EDSGER_ERROR_CONVERGENCE);
+
+        /* the hubs are 1/golden ratio for 0, 0 for 1 and 1 for 2 */
+        CHECK(edsger_hits(&csr, &csc, third, 1e-12, 1000, NULL, NULL, x, y,
+                          &count) == EDSGER_OK);
+        expected[0] = 0.6180339887498949;
+        expected[1] = 0.0;
+        expected[2] = 1.0;
+        expected[3] = 0.0;
+        CHECK(close_to(x, expected, 4));
+        expected[1] = 1.0;
+        expected[2] = 0.0;
+        CHECK(close_to(y, expected, 4));
+    }
+
+    /* not enough iterations, NaN values, interruption */
+    CHECK(edsger_pagerank(&csc, inverse, third, third, third, 0.85, 1e-12, 3,
+                          NULL, NULL, x, &count) == EDSGER_ERROR_CONVERGENCE);
+    memcpy(nan_start, third, sizeof(third));
+    memcpy(&nan_start[1], &nan_bits, sizeof(double));
+    calls = 1000;
+    CHECK(edsger_pagerank(&csc, inverse, third, third, nan_start, 0.85, 1e-6,
+                          1000, countdown, &calls, x, &count) ==
+          EDSGER_ERROR_CONVERGENCE);
+    CHECK(calls == 999);
+    memcpy(bad_weights, ones, sizeof(ones));
+    memcpy(&bad_weights[1], &nan_bits, sizeof(double));
+    csc.weights = bad_weights;
+    calls = 1000;
+    CHECK(edsger_katz(&csc, 0.1, beta, 1e-6, 1000, countdown, &calls, x,
+                      &count) == EDSGER_ERROR_CONVERGENCE);
+    CHECK(calls > 990);
+    csc.weights = ones;
+    calls = 2;
+    CHECK(edsger_pagerank(&csc, inverse, third, third, third, 0.85, 1e-12, 1000,
+                          countdown, &calls, x, &count) == EDSGER_ERROR_STOPPED);
+    calls = 2;
+    CHECK(edsger_katz(&csc, 0.1, beta, 1e-12, 1000, countdown, &calls, x,
+                      &count) == EDSGER_ERROR_STOPPED);
+    calls = 2;
+    CHECK(edsger_hits(&csr, &csc, third, 1e-12, 1000, countdown, &calls, x, y,
+                      &count) == EDSGER_ERROR_STOPPED);
+
+    CHECK(edsger_pagerank(NULL, inverse, third, third, third, 0.85, 1e-6, 10,
+                          NULL, NULL, x, &count) == EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_pagerank(&csc, inverse, third, third, third, 1.5, 1e-6, 10,
+                          NULL, NULL, x, &count) == EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_katz(&csc, 0.1, beta, 0.0, 10, NULL, NULL, x, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_katz(&csc, 0.1, beta, 1e-6, 0, NULL, NULL, x, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    csr.edge_count = 3;
+    CHECK(edsger_hits(&csr, &csc, third, 1e-6, 10, NULL, NULL, x, y, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+}
+
 int main(void) {
     const dijkstra_fn variants[] = {edsger_dijkstra, edsger_dijkstra_deckey};
     int i;
@@ -427,6 +539,7 @@ int main(void) {
     test_bellman_ford();
     test_components(edsger_weak_components, 0);
     test_components(edsger_strong_components, 1);
+    test_centrality();
     test_check_graph();
     test_status_message();
     if (failures == 0) {

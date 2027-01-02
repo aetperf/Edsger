@@ -46,6 +46,8 @@ extern "C" {
 #define EDSGER_ERROR_NAN_WEIGHT (-7)
 /* the computation was stopped by the function of the caller */
 #define EDSGER_ERROR_STOPPED (-8)
+/* the iterations have not converged, or diverge */
+#define EDSGER_ERROR_CONVERGENCE (-9)
 
 /*
  * Graph in a compressed sparse format: CSR (the edges are grouped by tail
@@ -161,6 +163,62 @@ int edsger_weak_components(const edsger_graph* g, uint32_t* labels,
 
 int edsger_strong_components(const edsger_graph* g, uint32_t* labels,
                              uint32_t* component_count);
+
+/*
+ * Centrality measures by power iteration. The graph is given by its CSC
+ * arrays, and also by its CSR arrays for HITS. All the weights are 1 if
+ * g->weights is NULL. They should be non-negative and finite.
+ *
+ * - tol: the iterations stop when the L1 norm of the change of the vector is
+ *   below it, positive.
+ * - max_iterations: at least 1.
+ * - stop, stop_data: called before each iteration, or NULL.
+ * - iterations: number of iterations (output), only set if they converge.
+ *
+ * The result is EDSGER_ERROR_CONVERGENCE if they do not converge within
+ * max_iterations, or stop before because they diverge: the output vectors are
+ * then those of the last iteration.
+ */
+
+/*
+ * PageRank:
+ *   x[v] <- damping * (sum over the edges u -> v of x[u] w(u, v) / W(u)
+ *                      + dangling_sum * dangling[v])
+ *           + (1 - damping) * teleport[v]
+ *
+ * - inv_out_weight: 1 / W(u), W(u) being the sum of the weights of the edges
+ *   from u, or 0 for the vertices where it is 0: the dangling vertices, and
+ *   dangling_sum is the sum of their values.
+ * - teleport, dangling, start: distributions over the vertices. start is the
+ *   initial vector.
+ * - damping: between 0 and 1.
+ */
+int edsger_pagerank(const edsger_graph* csc, const double* inv_out_weight,
+                    const double* teleport, const double* dangling,
+                    const double* start, double damping, double tol,
+                    uint32_t max_iterations, edsger_stop_fn stop,
+                    void* stop_data, double* rank, uint32_t* iterations);
+
+/*
+ * HITS: the authority of a vertex is the sum of the hubs of its predecessors,
+ * its hub is the sum of the authorities of its successors. The largest element
+ * of each vector is 1. start is the initial vector of the hubs, and tol is for
+ * the hubs.
+ */
+int edsger_hits(const edsger_graph* csr, const edsger_graph* csc,
+                const double* start, double tol, uint32_t max_iterations,
+                edsger_stop_fn stop, void* stop_data, double* hubs,
+                double* authorities, uint32_t* iterations);
+
+/*
+ * Katz centrality, from 0:
+ *   x[v] <- alpha * (sum over the edges u -> v of x[u] w(u, v)) + beta[v]
+ * It converges if alpha is smaller than the inverse of the spectral radius of
+ * the adjacency matrix.
+ */
+int edsger_katz(const edsger_graph* csc, double alpha, const double* beta,
+                double tol, uint32_t max_iterations, edsger_stop_fn stop,
+                void* stop_data, double* centrality, uint32_t* iterations);
 
 #ifdef __cplusplus
 }

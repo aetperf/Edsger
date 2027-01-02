@@ -25,6 +25,8 @@ const char* edsger_status_message(int status) {
             return "an edge weight is NaN";
         case EDSGER_ERROR_STOPPED:
             return "the computation was stopped";
+        case EDSGER_ERROR_CONVERGENCE:
+            return "the iterations have not converged";
         default:
             return "unknown status";
     }
