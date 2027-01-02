@@ -8,17 +8,7 @@
 """
 A* algorithm, for the shortest path between two vertices.
 
-The search is Dijkstra's algorithm on the reduced keys g(v) + h(v), where g(v)
-is the tentative path length from the source and h(v) a lower bound of the
-path length from v to the target (the heuristic). It stops as soon as the
-target is extracted from the priority queue.
-
-The priority queue is the inline 4-ary heap of `pq_4ary_inline`, without
-decrease-key: a vertex is inserted again each time its path length is
-improved, and the stale entries are skipped. A vertex whose path length is
-improved after it has been scanned is scanned again, which is what makes the
-result optimal with an admissible but inconsistent heuristic. With a
-consistent heuristic, each vertex is scanned at most once.
+The algorithm is in the C core (core/src/astar.c).
 
 The heuristic is either given as an array, or computed on the fly from vertex
 coordinates (Euclidean or great-circle distance times a factor), only for the
@@ -47,61 +37,22 @@ cpdef functions:
 cimport cython
 cimport numpy as cnp
 import numpy as np
-from libc.math cimport asin, cos, sin, sqrt
 
 from edsger.commons import DTYPE_PY
 from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
-from edsger.pq_4ary_inline cimport (
-    HeapNode, MinHeap, heap_init, heap_release, heap_pop, heap_push,
-    prefetch_t0)
+from edsger.core cimport (
+    EDSGER_EARTH_RADIUS, EDSGER_ERROR_MEMORY, EDSGER_ERROR_NEGATIVE_WEIGHT,
+    EDSGER_HEURISTIC_ARRAY, EDSGER_HEURISTIC_EUCLIDEAN,
+    EDSGER_HEURISTIC_HAVERSINE, EDSGER_HEURISTIC_ZERO, EDSGER_OK, edsger_astar,
+    edsger_graph, edsger_heuristic)
+from libc.stdint cimport uint32_t
 
 
 # mean Earth radius in meters: the great-circle distances are in meters
-cdef DTYPE_t EARTH_RADIUS_C = 6371008.8
-EARTH_RADIUS = EARTH_RADIUS_C
+EARTH_RADIUS = EDSGER_EARTH_RADIUS
 
-cdef enum HeuristicKind:
-    H_ARRAY = 0
-    H_ZERO = 1
-    H_EUCLIDEAN = 2
-    H_HAVERSINE = 3
-
-# names of the coordinate metrics, in the order of HeuristicKind
+# names of the coordinate metrics
 METRICS = ("euclidean", "haversine")
-
-
-cdef struct Heuristic:
-    int kind
-    # H_ARRAY: value for each vertex
-    const DTYPE_t* values
-    # H_EUCLIDEAN, H_HAVERSINE: vertex coordinates (radians for haversine:
-    # x is the longitude, y the latitude) and those of the target
-    const DTYPE_t* x
-    const DTYPE_t* y
-    DTYPE_t x_t
-    DTYPE_t y_t
-    DTYPE_t cos_y_t
-    # the distance is multiplied by this factor
-    DTYPE_t factor
-
-
-cdef inline DTYPE_t _coordinate_heuristic(
-        const Heuristic* h, size_t vert) noexcept nogil:
-    """Heuristic of a vertex computed from the coordinates (H_EUCLIDEAN,
-    H_HAVERSINE), or zero (H_ZERO)."""
-    cdef DTYPE_t dx, dy, a
-    if h.kind == H_EUCLIDEAN:
-        dx = h.x[vert] - h.x_t
-        dy = h.y[vert] - h.y_t
-        return h.factor * sqrt(dx * dx + dy * dy)
-    if h.kind == H_HAVERSINE:
-        dx = sin(0.5 * (h.x[vert] - h.x_t))
-        dy = sin(0.5 * (h.y[vert] - h.y_t))
-        a = dy * dy + cos(h.y[vert]) * h.cos_y_t * dx * dx
-        if a > 1.0:
-            a = 1.0
-        return h.factor * 2.0 * EARTH_RADIUS_C * asin(sqrt(a))
-    return 0.0
 
 
 cdef class Workspace:
@@ -161,153 +112,11 @@ cdef int _acquire(Workspace workspace) except -1:
     return 0
 
 
-cdef int _astar(
-        const cnp.uint32_t* indptr,
-        const cnp.uint32_t* indices,
-        const DTYPE_t* data,
-        const Heuristic* heur,
-        DTYPE_t* dist,
-        DTYPE_t* h_cache,
-        cnp.uint32_t* touched,
-        cnp.uint32_t* pred,
-        size_t source,
-        size_t target,
-        size_t heap_length,
-        DTYPE_t* length) noexcept nogil:
-    """
-    A* algorithm from a source to a target vertex, on a graph in CSR format.
-
-    input
-    =====
-    * const cnp.uint32_t* indptr : pointers in the CSR format
-    * const cnp.uint32_t* indices : indices in the CSR format
-    * const DTYPE_t* data : edge weights in the CSR format
-    * const Heuristic* heur : heuristic
-    * DTYPE_t* dist : tentative path lengths, DTYPE_INF for each vertex on
-      entry, and on exit
-    * DTYPE_t* h_cache : heuristic of the reached vertices, for the
-      heuristics computed on the fly (not H_ARRAY), uninitialized
-    * cnp.uint32_t* touched : vertices reached by the search, uninitialized
-    * cnp.uint32_t* pred : predecessor of each vertex (output), or NULL.
-      Only the vertices reached by the search are written.
-    * size_t source : source vertex index
-    * size_t target : target vertex index
-    * size_t heap_length : initial capacity of the heap, which grows if
-      needed
-    * DTYPE_t* length : path length from the source to the target (output),
-      DTYPE_INF if the target cannot be reached
-
-    output
-    ======
-    * int : 0 on success, -1 if a memory allocation failed, -2 if a negative
-      edge weight was found on the way
-    """
-    cdef:
-        const DTYPE_t* hval
-        size_t i, idx, edge_end, tail_vert_idx, head_vert_idx
-        size_t next_vert_idx, next_idx
-        size_t touched_count = 0
-        DTYPE_t tail_vert_val, tail_vert_key, head_vert_val
-        MinHeap heap
-        HeapNode top
-        int status = 0
-
-    length[0] = DTYPE_INF
-    if heur.kind == H_ARRAY:
-        hval = heur.values
-    else:
-        hval = h_cache
-
-    if heap_init(&heap, heap_length) != 0:
-        return -1
-
-    # the source vertex is inserted into the heap with key h(source) (the
-    # heap has room for at least one node: the insertion cannot fail)
-    dist[source] = 0.0
-    touched[0] = <cnp.uint32_t>source
-    touched_count = 1
-    if heur.kind != H_ARRAY:
-        h_cache[source] = _coordinate_heuristic(heur, source)
-    if pred != NULL:
-        pred[source] = <cnp.uint32_t>source
-    heap_push(&heap, NULL, hval[source], <cnp.uint32_t>source)
-
-    # main loop
-    while heap.size > 0:
-
-        # extract the entry with min key
-        top = heap_pop(&heap, NULL)
-        tail_vert_idx = top.vert
-        tail_vert_key = top.key
-        if heap.size > 0:
-            # adjacency of the next vertex to be scanned, most likely
-            next_vert_idx = heap.nodes[0].vert
-            prefetch_t0(<void*>&dist[next_vert_idx])
-            next_idx = indptr[next_vert_idx]
-            if next_idx < indptr[next_vert_idx + 1]:
-                prefetch_t0(<void*>&data[next_idx])
-                prefetch_t0(<void*>&dist[indices[next_idx]])
-
-        # skip stale entries: the key of a vertex is g + h, recomputed here
-        # with the same operation as when the entry was inserted
-        tail_vert_val = dist[tail_vert_idx]
-        if tail_vert_key > tail_vert_val + hval[tail_vert_idx]:
-            continue
-
-        # the target is extracted: its path length is final
-        if tail_vert_idx == target:
-            length[0] = tail_vert_val
-            break
-
-        # loop on outgoing edges
-        edge_end = indptr[tail_vert_idx + 1]
-        for idx in range(indptr[tail_vert_idx], edge_end):
-
-            head_vert_idx = indices[idx]
-            head_vert_val = tail_vert_val + data[idx]
-
-            if head_vert_val < dist[head_vert_idx]:
-                if head_vert_val < tail_vert_val:
-                    # negative edge weight: leave the main loop, the search
-                    # could otherwise loop forever on a negative cycle
-                    status = -2
-                    break
-                if dist[head_vert_idx] == DTYPE_INF:
-                    # first visit of the vertex
-                    touched[touched_count] = <cnp.uint32_t>head_vert_idx
-                    touched_count += 1
-                    if heur.kind != H_ARRAY:
-                        h_cache[head_vert_idx] = _coordinate_heuristic(
-                            heur, head_vert_idx)
-                    prefetch_t0(<void*>&indptr[head_vert_idx])
-                dist[head_vert_idx] = head_vert_val
-                if pred != NULL:
-                    pred[head_vert_idx] = <cnp.uint32_t>tail_vert_idx
-
-                # insert a new entry
-                if heap_push(
-                        &heap, NULL, head_vert_val + hval[head_vert_idx],
-                        <cnp.uint32_t>head_vert_idx) != 0:
-                    status = -1
-                    break
-
-        if status != 0:
-            # leave the main loop
-            break
-
-    # cleanup: the reached vertices are reset to an infinite path length
-    for i in range(touched_count):
-        dist[touched[i]] = DTYPE_INF
-    heap_release(&heap)
-
-    return status
-
-
 cdef DTYPE_t _run(
         cnp.uint32_t[::1] indptr,
         cnp.uint32_t[::1] indices,
         DTYPE_t[::1] data,
-        Heuristic* heur,
+        edsger_heuristic* heur,
         bint path_tracking,
         int source_vert_idx,
         int target_vert_idx,
@@ -316,7 +125,6 @@ cdef DTYPE_t _run(
         int heap_length) except? -1.0:
     """
     Check the arguments, run the A* algorithm and return the path length.
-    `heur` is filled by the caller, except for the coordinates of the target.
     """
     # bounds checking is disabled in this module
     check_graph_arguments(
@@ -348,7 +156,7 @@ cdef DTYPE_t _run_acquired(
         cnp.uint32_t[::1] indptr,
         cnp.uint32_t[::1] indices,
         DTYPE_t[::1] data,
-        Heuristic* heur,
+        edsger_heuristic* heur,
         bint path_tracking,
         int source_vert_idx,
         int target_vert_idx,
@@ -360,43 +168,38 @@ cdef DTYPE_t _run_acquired(
     acquired by the caller.
     """
     cdef:
+        edsger_graph graph
         DTYPE_t length = DTYPE_INF
-        cnp.uint32_t* pred_ptr = NULL
+        uint32_t* pred_ptr = NULL
         DTYPE_t* h_cache_ptr = NULL
         int status
 
-    if heur.kind != H_ARRAY:
+    graph.vertex_count = <uint32_t>vertex_count
+    graph.edge_count = <uint32_t>indices.shape[0]
+    graph.indptr = <const uint32_t*>&indptr[0]
+    graph.indices = <const uint32_t*>&indices[0]
+    graph.weights = &data[0]
+    if heur.kind != EDSGER_HEURISTIC_ARRAY:
         if workspace.h_cache is None:
             workspace.h_cache = np.empty(vertex_count, dtype=DTYPE_PY)
         h_cache_ptr = &workspace.h_cache[0]
-    if heur.kind == H_EUCLIDEAN or heur.kind == H_HAVERSINE:
-        heur.x_t = heur.x[target_vert_idx]
-        heur.y_t = heur.y[target_vert_idx]
-        heur.cos_y_t = cos(heur.y_t)
     if path_tracking:
         if workspace.predecessor is None:
             workspace.predecessor = np.empty(vertex_count, dtype=np.uint32)
-        pred_ptr = &workspace.predecessor[0]
+        pred_ptr = <uint32_t*>&workspace.predecessor[0]
 
     with nogil:
-        status = _astar(
-            &indptr[0],
-            &indices[0],
-            &data[0],
-            heur,
-            &workspace.dist[0],
-            h_cache_ptr,
-            &workspace.touched[0],
-            pred_ptr,
-            <size_t>source_vert_idx,
-            <size_t>target_vert_idx,
-            <size_t>heap_length,
-            &length)
+        status = edsger_astar(
+            &graph, heur, <uint32_t>source_vert_idx, <uint32_t>target_vert_idx,
+            <size_t>heap_length, &workspace.dist[0],
+            <uint32_t*>&workspace.touched[0], h_cache_ptr, pred_ptr, &length)
 
-    if status == -2:
+    if status == EDSGER_ERROR_NEGATIVE_WEIGHT:
         raise ValueError("negative edge weights are not supported by the A* algorithm")
-    if status != 0:
+    if status == EDSGER_ERROR_MEMORY:
         raise MemoryError("unable to allocate the priority queue")
+    if status != EDSGER_OK:
+        raise ValueError("the CSR arrays are not consistent")
 
     return length
 
@@ -447,10 +250,12 @@ cpdef DTYPE_t compute_astar(
     length : float
         shortest path length, DTYPE_INF if the target cannot be reached
     """
-    cdef Heuristic heur
+    cdef edsger_heuristic heur
 
-    heur.kind = H_ZERO
+    heur.kind = EDSGER_HEURISTIC_ZERO
     heur.values = NULL
+    heur.x = NULL
+    heur.y = NULL
     heur.factor = 0.0
     if heuristic is not None:
         if heuristic.shape[0] != vertex_count:
@@ -458,7 +263,7 @@ cpdef DTYPE_t compute_astar(
                 f"the heuristic array has {heuristic.shape[0]} elements for "
                 f"{vertex_count} vertices"
             )
-        heur.kind = H_ARRAY
+        heur.kind = EDSGER_HEURISTIC_ARRAY
         heur.values = &heuristic[0]
 
     return _run(
@@ -523,7 +328,7 @@ cpdef DTYPE_t compute_astar_coordinates(
     length : float
         shortest path length, DTYPE_INF if the target cannot be reached
     """
-    cdef Heuristic heur
+    cdef edsger_heuristic heur
 
     if x is None or y is None:
         raise ValueError("the coordinates should not be None")
@@ -538,7 +343,9 @@ cpdef DTYPE_t compute_astar_coordinates(
     if not (np.isfinite(factor) and factor >= 0.0):
         raise ValueError(f"the factor should be finite and non-negative, got {factor}")
 
-    heur.kind = H_EUCLIDEAN if metric == "euclidean" else H_HAVERSINE
+    heur.kind = (
+        EDSGER_HEURISTIC_EUCLIDEAN if metric == "euclidean"
+        else EDSGER_HEURISTIC_HAVERSINE)
     heur.values = NULL
     heur.x = &x[0]
     heur.y = &y[0]

@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Code Quality
 - Dijkstra's algorithm, the priority queue and the checks of `validate_graph` are in a C99 library without any dependency, in `core`, called by the Cython modules. Same results to the last bit. It is meant to be used from other languages as well. It has its own tests, run with the address and undefined behavior sanitizers
-- The breadth-first search, the Bellman-Ford algorithm, the connected components and the centrality measures are in this library too. Same results and same speed
+- The breadth-first search, the Bellman-Ford algorithm, the connected components, the centrality measures, the minimum spanning tree, the bidirectional Dijkstra and A* are in this library too. Same results and same speed
 
 ## Version 1.0.0 (2027-01-01)
 

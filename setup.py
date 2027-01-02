@@ -260,6 +260,9 @@ CORE_SOURCES = {
     "bellman_ford": ["core/src/bellman_ford.c"],
     "components_core": ["core/src/components.c"],
     "power_iteration": ["core/src/centrality.c"],
+    "kruskal": ["core/src/kruskal.c"],
+    "astar": ["core/src/astar.c"],
+    "bidirectional_dijkstra": ["core/src/bidirectional_dijkstra.c"],
 }
 CORE_INCLUDE_DIRS = ["core/include", "core/src"]
 CORE_HEADERS = sorted(glob.glob("core/include/*.h") + glob.glob("core/src/*.h"))

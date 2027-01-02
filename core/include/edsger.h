@@ -19,7 +19,8 @@
  * without them. They are part of -Ofast. Clang does not need them.
  *
  * centrality.c must be compiled with -fno-finite-math-only if -Ofast or
- * -ffast-math is used (/fp:precise with MSVC): it detects NaN values.
+ * -ffast-math is used (/fp:precise with MSVC): it detects NaN values. astar.c
+ * too, since some glibc versions do not have the functions called otherwise.
  */
 
 #ifndef EDSGER_H
@@ -222,6 +223,110 @@ int edsger_hits(const edsger_graph* csr, const edsger_graph* csc,
 int edsger_katz(const edsger_graph* csc, double alpha, const double* beta,
                 double tol, uint32_t max_iterations, edsger_stop_fn stop,
                 void* stop_data, double* centrality, uint32_t* iterations);
+
+/*
+ * Minimum spanning forest of a graph seen as undirected, with Kruskal's
+ * algorithm. The graph is given by its edges, which must be read by increasing
+ * weight. The weights themselves are not needed.
+ *
+ * - tails, heads: vertices of each edge, smaller than vertex_count. They are
+ *   not checked.
+ * - order: positions of the edge_count edges to read in tails and heads, by
+ *   increasing weight, or NULL if the edges are already in this order.
+ * - selected: positions in tails and heads of the edges of the forest, by
+ *   increasing weight (output, array of vertex_count - 1 elements, of which the
+ *   first *selected_count are written).
+ * - selected_count: number of edges of the forest (output). The number of
+ *   trees is vertex_count - *selected_count.
+ */
+int edsger_kruskal(uint32_t vertex_count, size_t edge_count,
+                   const uint32_t* tails, const uint32_t* heads,
+                   const int64_t* order, int64_t* selected,
+                   uint32_t* selected_count);
+
+/*
+ * Shortest path between two vertices.
+ *
+ * The work arrays have vertex_count elements and are given by the caller, who
+ * can use them for several searches on the same graph: the cost of a search
+ * then only depends on the part of the graph that is explored. All the elements
+ * of the dist arrays must be DBL_MAX before the first search. They are again
+ * after each search, also in case of error. The other arrays do not need to be
+ * initialized. Two searches at the same time need different arrays.
+ *
+ * - g: graph in the CSR format, with non-negative weights. A negative weight is
+ *   reported if the search meets it.
+ * - heap_capacity: initial capacity of each heap, which grows if needed.
+ * - length: length of the shortest path (output), DBL_MAX if there is no path.
+ */
+
+/* Work arrays of edsger_bidirectional_dijkstra. pred and succ may be NULL. */
+typedef struct {
+    double* dist_forward;
+    double* dist_backward;
+    uint32_t* touched_forward;
+    uint32_t* touched_backward;
+    uint32_t* pred;
+    uint32_t* succ;
+} edsger_bidirectional_arrays;
+
+/*
+ * Bidirectional Dijkstra's algorithm, on the same graph in both formats.
+ *
+ * meet is the vertex of the shortest path where the two searches meet (output),
+ * UINT32_MAX if there is no path. From there, pred leads to the source and succ
+ * to the target, which are their own predecessor and successor. The other
+ * elements of these two arrays are undefined.
+ */
+int edsger_bidirectional_dijkstra(const edsger_graph* csr,
+                                  const edsger_graph* csc, uint32_t source,
+                                  uint32_t target, size_t heap_capacity,
+                                  const edsger_bidirectional_arrays* arrays,
+                                  double* length, uint32_t* meet);
+
+/* Mean Earth radius, in meters */
+#define EDSGER_EARTH_RADIUS 6371008.8
+
+/* Kinds of heuristics of the A* algorithm */
+#define EDSGER_HEURISTIC_ARRAY 0
+#define EDSGER_HEURISTIC_ZERO 1
+#define EDSGER_HEURISTIC_EUCLIDEAN 2
+#define EDSGER_HEURISTIC_HAVERSINE 3
+
+/*
+ * Heuristic of the A* algorithm: a lower bound of the path length from each
+ * vertex to the target, finite and non-negative. The result may not be the
+ * shortest path if it is not a lower bound.
+ *
+ * - EDSGER_HEURISTIC_ARRAY: the elements of values.
+ * - EDSGER_HEURISTIC_ZERO: 0, this is Dijkstra's algorithm.
+ * - EDSGER_HEURISTIC_EUCLIDEAN: factor times the distance to the target, from
+ *   the coordinates x and y.
+ * - EDSGER_HEURISTIC_HAVERSINE: factor times the great-circle distance to the
+ *   target in meters, from the longitudes x and the latitudes y in radians.
+ *
+ * The fields that the kind does not need are not read.
+ */
+typedef struct {
+    int kind;
+    const double* values;
+    const double* x;
+    const double* y;
+    double factor;
+} edsger_heuristic;
+
+/*
+ * A* algorithm.
+ *
+ * - dist, touched: work arrays.
+ * - h_cache: work array, or NULL with EDSGER_HEURISTIC_ARRAY.
+ * - pred: predecessor of each vertex of the shortest path (output), or NULL.
+ *   The source is its own predecessor. The other elements are undefined.
+ */
+int edsger_astar(const edsger_graph* g, const edsger_heuristic* heuristic,
+                 uint32_t source, uint32_t target, size_t heap_capacity,
+                 double* dist, uint32_t* touched, double* h_cache,
+                 uint32_t* pred, double* length);
 
 #ifdef __cplusplus
 }
