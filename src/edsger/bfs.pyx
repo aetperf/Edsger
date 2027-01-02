@@ -21,58 +21,54 @@ cpdef functions:
 cimport numpy as cnp
 
 from edsger.commons cimport check_graph_arguments
+from edsger.core cimport EDSGER_OK, edsger_bfs, edsger_graph
+from libc.stdint cimport uint8_t, uint32_t
 import numpy as np
 
 
 cdef size_t _bfs(
-        const cnp.uint32_t* indptr,
-        const cnp.uint32_t* indices,
-        size_t start,
-        cnp.uint32_t* queue,
-        cnp.int8_t* visited,
-        cnp.int32_t* links) noexcept nogil:
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        int start,
+        int vertex_count,
+        cnp.uint32_t[::1] queue,
+        cnp.uint8_t[::1] visited,
+        cnp.int32_t[::1] links) except 0:
     """
-    Breadth-first search from the start vertex, on a graph given in a
-    compressed sparse format: forward on the CSR arrays, backward on the CSC
-    arrays. All the public functions call this one.
+    Call the breadth-first search of the C core (core/src/bfs.c): forward on
+    the CSR arrays, backward on the CSC arrays.
 
-    input
-    =====
-    * const cnp.uint32_t* indptr : pointers in the CSR/CSC format
-    * const cnp.uint32_t* indices : indices in the CSR/CSC format
-    * size_t start : start vertex index
-    * cnp.uint32_t* queue : work array of vertex_count elements; its first
-      elements are then the reached vertices, in discovery order (output)
-    * cnp.int8_t* visited : array of vertex_count zeros; the reached vertices
-      are then set to 1 (output)
-    * cnp.int32_t* links : predecessor (CSR) or successor (CSC) of each reached
-      vertex but the start vertex (output), or NULL
-
-    output
-    ======
-    * size_t : number of reached vertices, start vertex included
+    `queue` and `visited` have vertex_count elements: the first elements of
+    `queue` are then the reached vertices, in discovery order. `links`, the
+    predecessors (CSR) or the successors (CSC), may be None. Returns the number
+    of reached vertices, start vertex included.
     """
     cdef:
-        size_t vert_idx, adj_vert_idx, idx
-        size_t queue_head = 0, queue_tail = 1
+        edsger_graph graph
+        uint32_t* links_ptr = NULL
+        uint32_t visited_count = 0
+        int status
 
-    visited[start] = 1
-    queue[0] = <cnp.uint32_t>start
+    # bounds checking is disabled in this module
+    check_graph_arguments(indptr, indices, -1, start, vertex_count)
+    if links is not None:
+        # the vertex indices are smaller than 2^31
+        links_ptr = <uint32_t*>&links[0]
 
-    while queue_head < queue_tail:
-        vert_idx = queue[queue_head]
-        queue_head += 1
+    graph.vertex_count = <uint32_t>vertex_count
+    graph.edge_count = <uint32_t>indices.shape[0]
+    graph.indptr = <const uint32_t*>&indptr[0]
+    graph.indices = <const uint32_t*>&indices[0]
+    graph.weights = NULL
 
-        for idx in range(<size_t>indptr[vert_idx], <size_t>indptr[vert_idx + 1]):
-            adj_vert_idx = <size_t>indices[idx]
-            if visited[adj_vert_idx] == 0:
-                visited[adj_vert_idx] = 1
-                if links != NULL:
-                    links[adj_vert_idx] = <cnp.int32_t>vert_idx
-                queue[queue_tail] = <cnp.uint32_t>adj_vert_idx
-                queue_tail += 1
-
-    return queue_tail
+    with nogil:
+        status = edsger_bfs(
+            &graph, <uint32_t>start, <uint32_t*>&queue[0],
+            <uint8_t*>&visited[0], links_ptr, &visited_count)
+    if status != EDSGER_OK:
+        # the arguments have been checked above
+        raise RuntimeError(f"unexpected status of the C core: {status}")
+    return visited_count
 
 
 cdef cnp.ndarray _bfs_links(
@@ -83,24 +79,15 @@ cdef cnp.ndarray _bfs_links(
         int sentinel):
     """Check the arguments, allocate the arrays and return the links of a
     BFS."""
-    cdef:
-        cnp.uint32_t[::1] queue
-        cnp.int8_t[::1] visited
-        cnp.int32_t[::1] links
 
-    # bounds checking is disabled in this module
+    # before the allocations: the vertex count may be invalid
     check_graph_arguments(indptr, indices, -1, start_vert_idx, vertex_count)
 
-    queue = np.empty(vertex_count, dtype=np.uint32)
-    visited = np.zeros(vertex_count, dtype=np.int8)
-    links_array = np.full(vertex_count, sentinel, dtype=np.int32)
-    links = links_array
-
-    with nogil:
-        _bfs(&indptr[0], &indices[0], <size_t>start_vert_idx,
-             &queue[0], &visited[0], &links[0])
-
-    return links_array
+    links = np.full(vertex_count, sentinel, dtype=np.int32)
+    _bfs(indptr, indices, start_vert_idx, vertex_count,
+         np.empty(vertex_count, dtype=np.uint32),
+         np.empty(vertex_count, dtype=np.uint8), links)
+    return links
 
 
 cpdef cnp.ndarray bfs_csr(
@@ -205,21 +192,21 @@ cpdef tuple bfs_reorder_csr(
     cdef:
         size_t i, new_id
         cnp.uint32_t[::1] inverse_permutation
-        cnp.int8_t[::1] visited
+        cnp.uint8_t[::1] visited
         cnp.uint32_t[::1] permutation
 
-    # bounds checking is disabled in this module
+    # before the allocations: the vertex count may be invalid
     check_graph_arguments(csr_indptr, csr_indices, -1, start_vert_idx, vertex_count)
 
     # the BFS queue is the inverse permutation of the reached vertices
     inverse_permutation = np.empty(vertex_count, dtype=np.uint32)
-    visited = np.zeros(vertex_count, dtype=np.int8)
+    visited = np.empty(vertex_count, dtype=np.uint8)
     permutation = np.empty(vertex_count, dtype=np.uint32)
 
-    with nogil:
-        new_id = _bfs(&csr_indptr[0], &csr_indices[0], <size_t>start_vert_idx,
-                      &inverse_permutation[0], &visited[0], NULL)
+    new_id = _bfs(csr_indptr, csr_indices, start_vert_idx, vertex_count,
+                  inverse_permutation, visited, None)
 
+    with nogil:
         # unreachable vertices at the end
         for i in range(<size_t>vertex_count):
             if visited[i] == 0:

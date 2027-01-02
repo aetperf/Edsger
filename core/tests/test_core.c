@@ -211,10 +211,110 @@ static void test_check_graph(void) {
 
 static void test_status_message(void) {
     int status;
-    for (status = EDSGER_ERROR_NAN_WEIGHT; status <= EDSGER_OK; status++) {
+    for (status = EDSGER_ERROR_STOPPED; status <= EDSGER_OK; status++) {
         CHECK(strcmp(edsger_status_message(status), "unknown status") != 0);
     }
     CHECK(strcmp(edsger_status_message(1), "unknown status") == 0);
+}
+
+static void test_bfs(void) {
+    const uint32_t expected_order[] = {0, 1, 2, 3};
+    const uint32_t expected_pred[] = {NONE, 0, 0, 1, NONE};
+    const uint8_t expected_visited[] = {1, 1, 1, 1, 0};
+    const uint32_t indptr[] = {0, 0};
+    const edsger_graph no_edge = {1, 0, indptr, NULL, NULL};
+    edsger_graph g = SMALL;
+    uint32_t order[5], count = 0;
+    uint32_t pred[5] = {NONE, NONE, NONE, NONE, NONE};
+    uint8_t visited[5] = {7, 7, 7, 7, 7};
+
+    g.weights = NULL;
+    CHECK(edsger_bfs(&g, 0, order, visited, pred, &count) == EDSGER_OK);
+    CHECK(count == 4);
+    CHECK(memcmp(order, expected_order, sizeof(expected_order)) == 0);
+    CHECK(memcmp(pred, expected_pred, sizeof(pred)) == 0);
+    CHECK(memcmp(visited, expected_visited, sizeof(visited)) == 0);
+    CHECK(edsger_bfs(&g, 4, order, visited, NULL, &count) == EDSGER_OK);
+    CHECK(count == 1 && order[0] == 4 && visited[4] && !visited[0]);
+    CHECK(edsger_bfs(&no_edge, 0, order, visited, NULL, &count) == EDSGER_OK);
+    CHECK(count == 1);
+
+    CHECK(edsger_bfs(NULL, 0, order, visited, NULL, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_bfs(&g, 5, order, visited, NULL, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_bfs(&g, 0, NULL, visited, NULL, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_bfs(&g, 0, order, NULL, NULL, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_bfs(&g, 0, order, visited, NULL, NULL) ==
+          EDSGER_ERROR_ARGUMENT);
+}
+
+static int bellman_ford(const edsger_graph* g, uint32_t origin,
+                        const uint32_t* targets, size_t target_count,
+                        size_t heap_capacity, double* dist, uint32_t* pred) {
+    (void)targets;
+    (void)target_count;
+    (void)heap_capacity;
+    return edsger_bellman_ford(g, origin, NULL, NULL, dist, pred);
+}
+
+static int countdown(void* data) {
+    int* calls = data;
+    return --*calls < 0;
+}
+
+static void test_bellman_ford(void) {
+    /* the edge 1 -> 3 is negative; the second graph has a cycle 1 -> 2 -> 1 */
+    const double negative[] = {4.0, 1.0, -5.0, 2.0};
+    const double expected[] = {0.0, 3.0, 1.0, -2.0, DBL_MAX};
+    const uint32_t cycle_indptr[] = {0, 1, 2, 3, 3};
+    const uint32_t cycle_indices[] = {1, 2, 1};
+    const double cycle_weights[] = {1.0, 1.0, -2.0};
+    const edsger_graph cycle = {4, 3, cycle_indptr, cycle_indices,
+                                cycle_weights};
+    edsger_graph g = SMALL;
+    double dist[5];
+    int found = 7, calls;
+
+    test_small_graph(bellman_ford);
+    test_no_edge(bellman_ford);
+    test_random_graph(bellman_ford, 1000, 10);
+
+    g.weights = negative;
+    CHECK(edsger_bellman_ford(&g, 0, NULL, NULL, dist, NULL) == EDSGER_OK);
+    CHECK(memcmp(dist, expected, sizeof(dist)) == 0);
+    CHECK(edsger_has_negative_cycle(&g, dist, &found) == EDSGER_OK);
+    CHECK(found == 0);
+
+    CHECK(edsger_bellman_ford(&cycle, 0, NULL, NULL, dist, NULL) == EDSGER_OK);
+    CHECK(edsger_has_negative_cycle(&cycle, dist, &found) == EDSGER_OK);
+    CHECK(found == 1);
+    /* the cycle cannot be reached from this vertex */
+    CHECK(edsger_bellman_ford(&cycle, 3, NULL, NULL, dist, NULL) == EDSGER_OK);
+    CHECK(edsger_has_negative_cycle(&cycle, dist, &found) == EDSGER_OK);
+    CHECK(found == 0);
+
+    calls = 1;
+    CHECK(edsger_bellman_ford(&cycle, 0, countdown, &calls, dist, NULL) ==
+          EDSGER_ERROR_STOPPED);
+    calls = 10;
+    CHECK(edsger_bellman_ford(&cycle, 0, countdown, &calls, dist, NULL) ==
+          EDSGER_OK);
+    CHECK(calls == 7);
+
+    CHECK(edsger_bellman_ford(NULL, 0, NULL, NULL, dist, NULL) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_bellman_ford(&g, 5, NULL, NULL, dist, NULL) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_bellman_ford(&g, 0, NULL, NULL, NULL, NULL) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_has_negative_cycle(&g, NULL, &found) == EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_has_negative_cycle(&g, dist, NULL) == EDSGER_ERROR_ARGUMENT);
+    g.weights = NULL;
+    CHECK(edsger_bellman_ford(&g, 0, NULL, NULL, dist, NULL) ==
+          EDSGER_ERROR_ARGUMENT);
 }
 
 int main(void) {
@@ -230,6 +330,8 @@ int main(void) {
         test_random_graph(variants[i], 400000, 4);
         test_errors(variants[i]);
     }
+    test_bfs();
+    test_bellman_ford();
     test_check_graph();
     test_status_message();
     if (failures == 0) {

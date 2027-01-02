@@ -44,6 +44,8 @@ extern "C" {
 #define EDSGER_ERROR_INDEX (-6)
 /* an edge weight is NaN */
 #define EDSGER_ERROR_NAN_WEIGHT (-7)
+/* the computation was stopped by the function of the caller */
+#define EDSGER_ERROR_STOPPED (-8)
 
 /*
  * Graph in a compressed sparse format: CSR (the edges are grouped by tail
@@ -99,6 +101,48 @@ int edsger_dijkstra(const edsger_graph* g, uint32_t origin,
 int edsger_dijkstra_deckey(const edsger_graph* g, uint32_t origin,
                            const uint32_t* targets, size_t target_count,
                            size_t heap_capacity, double* dist, uint32_t* pred);
+
+/*
+ * Breadth-first search: forward from the origin with the CSR arrays, backward
+ * with the CSC arrays. The weights are not used.
+ *
+ * - order: the visited vertices, in the order of the search (output, array of
+ *   vertex_count elements, of which the first *visited_count are written).
+ * - visited: 1 for the visited vertices, 0 for the other ones (output,
+ *   vertex_count elements).
+ * - pred: predecessor (CSR) or successor (CSC) of each vertex in the search
+ *   tree (output, vertex_count elements), or NULL. The elements of the origin
+ *   and of the vertices that are not visited are left unchanged.
+ * - visited_count: number of visited vertices, origin included (output).
+ */
+int edsger_bfs(const edsger_graph* g, uint32_t origin, uint32_t* order,
+               uint8_t* visited, uint32_t* pred, uint32_t* visited_count);
+
+/* Called from time to time with the pointer given by the caller: a value other
+   than 0 stops the computation, which returns EDSGER_ERROR_STOPPED. */
+typedef int (*edsger_stop_fn)(void* data);
+
+/*
+ * Bellman-Ford algorithm: like edsger_dijkstra for the arguments origin, dist
+ * and pred, but the weights may be negative.
+ *
+ * - stop, stop_data: called before each round, that is at most vertex_count
+ *   times, or NULL. There are usually a few rounds, but vertex_count - 1 with a
+ *   negative cycle, which is very long on a large graph.
+ *
+ * If a negative cycle can be reached from the origin, the result is not
+ * meaningful: see edsger_has_negative_cycle.
+ */
+int edsger_bellman_ford(const edsger_graph* g, uint32_t origin,
+                        edsger_stop_fn stop, void* stop_data, double* dist,
+                        uint32_t* pred);
+
+/*
+ * Whether there is a negative cycle, from the path lengths computed by
+ * edsger_bellman_ford on the same graph: *found is set to 1 or 0.
+ */
+int edsger_has_negative_cycle(const edsger_graph* g, const double* dist,
+                              int* found);
 
 #ifdef __cplusplus
 }

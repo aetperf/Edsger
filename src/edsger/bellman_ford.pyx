@@ -6,7 +6,8 @@
 # cython: initializedcheck=False
 
 """
-An implementation of the Bellman-Ford algorithm.
+An implementation of the Bellman-Ford algorithm, which is in the C core
+(core/src/bellman_ford.c).
 
 cpdef functions:
 
@@ -31,67 +32,27 @@ cpdef functions:
 cimport numpy as cnp
 import numpy as np
 
-from edsger.commons cimport DTYPE_INF, DTYPE_t, check_graph_arguments
-from edsger.commons import DTYPE_INF_PY, DTYPE_PY
+from edsger.commons cimport DTYPE_t, check_graph_arguments
+from edsger.commons import DTYPE_PY
+from edsger.core cimport (
+    EDSGER_ERROR_MEMORY, EDSGER_OK, edsger_bellman_ford, edsger_graph,
+    edsger_has_negative_cycle)
+from libc.stdint cimport uint32_t
 
 
-cdef void _bellman_ford(
-        const cnp.uint32_t* indptr,
-        const cnp.uint32_t* indices,
-        const DTYPE_t* data,
-        DTYPE_t* dist,
-        cnp.uint32_t* path,
-        cnp.uint8_t* active,
-        size_t vertex_count) noexcept nogil:
-    """
-    Bellman-Ford algorithm on a graph given in a compressed sparse format: SSSP
-    on the CSR arrays, STSP on the CSC arrays. All the public functions call
-    this one.
-
-    Each round scans the vertices in index order and relaxes their edges, at
-    most vertex_count - 1 rounds, until a round changes nothing. Only the
-    active vertices are scanned: the ones whose path length improved since
-    they were last scanned, the other ones would relax their edges with the
-    same value again, which changes nothing. The path lengths after each round
-    are those of the plain algorithm, which scans all the vertices.
-
-    input
-    =====
-    * const cnp.uint32_t* indptr : pointers in the CSR/CSC format
-    * const cnp.uint32_t* indices : indices in the CSR/CSC format
-    * const DTYPE_t* data : edge weights in the CSR/CSC format
-    * DTYPE_t* dist : path lengths, DTYPE_INF except 0 for the origin (input),
-      shortest path lengths (output)
-    * cnp.uint32_t* path : predecessor/successor of each vertex (output), or
-      NULL if the paths are not tracked
-    * cnp.uint8_t* active : 1 for the origin vertex, 0 for the other ones
-    * size_t vertex_count : vertex count
-    """
-    cdef:
-        size_t _round, vert_idx, adj_vert_idx, idx, idx_end
-        DTYPE_t vert_val, new_dist
-        bint changed
-
-    # vertex_count >= 1, checked by the caller
-    for _round in range(vertex_count - 1):
-        changed = False
-        for vert_idx in range(vertex_count):
-            if not active[vert_idx]:
-                continue
-            active[vert_idx] = 0
-            vert_val = dist[vert_idx]
-            idx_end = <size_t>indptr[vert_idx + 1]
-            for idx in range(<size_t>indptr[vert_idx], idx_end):
-                adj_vert_idx = <size_t>indices[idx]
-                new_dist = vert_val + data[idx]
-                if dist[adj_vert_idx] > new_dist:
-                    dist[adj_vert_idx] = new_dist
-                    active[adj_vert_idx] = 1
-                    if path != NULL:
-                        path[adj_vert_idx] = <cnp.uint32_t>vert_idx
-                    changed = True
-        if not changed:
-            break
+cdef edsger_graph _graph(
+        cnp.uint32_t[::1] indptr,
+        cnp.uint32_t[::1] indices,
+        DTYPE_t[::1] data,
+        int vertex_count) noexcept:
+    """The graph as an argument of the C core, from checked arrays."""
+    cdef edsger_graph graph
+    graph.vertex_count = <uint32_t>vertex_count
+    graph.edge_count = <uint32_t>indices.shape[0]
+    graph.indptr = <const uint32_t*>&indptr[0]
+    graph.indices = <const uint32_t*>&indices[0]
+    graph.weights = &data[0]
+    return graph
 
 
 cdef cnp.ndarray _run(
@@ -102,13 +63,15 @@ cdef cnp.ndarray _run(
         int origin_vert_idx,
         int vertex_count):
     """
-    Check the arguments, allocate the output and call _bellman_ford. `path`,
-    the predecessors (CSR) or the successors (CSC), may be None.
+    Check the arguments, allocate the output and call the C core: SSSP on the
+    CSR arrays, STSP on the CSC arrays. `path`, the predecessors (CSR) or the
+    successors (CSC), may be None.
     """
     cdef:
         DTYPE_t[::1] dist
-        cnp.uint8_t[::1] active
-        cnp.uint32_t* path_ptr = NULL
+        edsger_graph graph
+        uint32_t* path_ptr = NULL
+        int status
 
     # bounds checking is disabled in this module
     check_graph_arguments(
@@ -119,18 +82,21 @@ cdef cnp.ndarray _run(
                 f"the path array has {path.shape[0]} elements for "
                 f"{vertex_count} vertices"
             )
-        path_ptr = &path[0]
+        path_ptr = <uint32_t*>&path[0]
 
     # the output array is allocated once the arguments have been checked
-    path_lengths = np.full(vertex_count, DTYPE_INF_PY, dtype=DTYPE_PY)
+    path_lengths = np.empty(vertex_count, dtype=DTYPE_PY)
     dist = path_lengths
-    dist[origin_vert_idx] = 0.0
-    active = np.zeros(vertex_count, dtype=np.uint8)
-    active[origin_vert_idx] = 1
+    graph = _graph(indptr, indices, data, vertex_count)
 
     with nogil:
-        _bellman_ford(&indptr[0], &indices[0], &data[0], &dist[0], path_ptr,
-                      &active[0], <size_t>vertex_count)
+        status = edsger_bellman_ford(
+            &graph, <uint32_t>origin_vert_idx, NULL, NULL, &dist[0], path_ptr)
+    if status == EDSGER_ERROR_MEMORY:
+        raise MemoryError("unable to allocate the array of the active vertices")
+    if status != EDSGER_OK:
+        # the arguments have been checked above
+        raise RuntimeError(f"unexpected status of the C core: {status}")
 
     return path_lengths
 
@@ -281,47 +247,22 @@ cpdef cnp.ndarray compute_bf_stsp_w_path(
                 vertex_count)
 
 
-cdef bint _has_relaxable_edge(
-        const cnp.uint32_t* indptr,
-        const cnp.uint32_t* indices,
-        const DTYPE_t* data,
-        const DTYPE_t* dist,
-        size_t vertex_count) noexcept nogil:
-    """
-    Whether an edge can still be relaxed after the Bellman-Ford rounds, which
-    means that there is a negative cycle. The same code serves both
-    orientations: for each reached vertex v and each edge of v in the
-    compressed format, with the other end w and the weight c, the edge can be
-    relaxed if dist[w] > dist[v] + c.
-
-    - CSR and SSSP distances: v is the tail, w the head, dist the distance
-      from the source.
-    - CSC and STSP distances: v is the head, w the tail, dist the distance to
-      the target.
-    """
-    cdef:
-        size_t vert_idx, idx
-        DTYPE_t vert_val
-
-    for vert_idx in range(vertex_count):
-        vert_val = dist[vert_idx]
-        if vert_val == DTYPE_INF:
-            # not reached
-            continue
-        for idx in range(<size_t>indptr[vert_idx], <size_t>indptr[vert_idx + 1]):
-            if dist[<size_t>indices[idx]] > vert_val + data[idx]:
-                return True
-    return False
-
-
 cdef bint _detect(
         cnp.uint32_t[::1] indptr,
         cnp.uint32_t[::1] indices,
         DTYPE_t[::1] data,
         DTYPE_t[::1] dist,
         int vertex_count) except -1:
-    """Check the arguments and call _has_relaxable_edge."""
-    cdef bint found
+    """
+    Whether an edge can still be relaxed after the Bellman-Ford rounds, which
+    means that there is a negative cycle. The same code serves both
+    orientations, with the distances from the source and the CSR arrays, or to
+    the target and the CSC arrays.
+    """
+    cdef:
+        edsger_graph graph
+        int found = 0
+        int status
 
     # bounds checking is disabled in this module
     check_graph_arguments(indptr, indices, data.shape[0], 0, vertex_count)
@@ -330,9 +271,12 @@ cdef bint _detect(
             f"the distance array has {dist.shape[0]} elements for "
             f"{vertex_count} vertices"
         )
+    graph = _graph(indptr, indices, data, vertex_count)
     with nogil:
-        found = _has_relaxable_edge(
-            &indptr[0], &indices[0], &data[0], &dist[0], <size_t>vertex_count)
+        status = edsger_has_negative_cycle(&graph, &dist[0], &found)
+    if status != EDSGER_OK:
+        # the arguments have been checked above
+        raise RuntimeError(f"unexpected status of the C core: {status}")
     return found
 
 

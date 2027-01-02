@@ -6,7 +6,7 @@ may be two different C types (unsigned int and unsigned long, on Windows and in
 WebAssembly), of the same size. The pointers are cast explicitly.
 """
 
-from libc.stdint cimport uint32_t
+from libc.stdint cimport uint8_t, uint32_t
 
 
 cdef extern from "edsger.h" nogil:
@@ -38,6 +38,19 @@ cdef extern from "edsger.h" nogil:
         const edsger_graph* g, uint32_t origin,
         const uint32_t* targets, size_t target_count,
         size_t heap_capacity, double* dist, uint32_t* pred)
+
+    int edsger_bfs(
+        const edsger_graph* g, uint32_t origin, uint32_t* order,
+        uint8_t* visited, uint32_t* pred, uint32_t* visited_count)
+
+    ctypedef int (*edsger_stop_fn)(void* data) noexcept nogil
+
+    int edsger_bellman_ford(
+        const edsger_graph* g, uint32_t origin,
+        edsger_stop_fn stop, void* stop_data, double* dist, uint32_t* pred)
+
+    int edsger_has_negative_cycle(
+        const edsger_graph* g, const double* dist, int* found)
 
 
 # author : Francois Pacull

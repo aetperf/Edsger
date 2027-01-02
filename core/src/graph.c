@@ -23,6 +23,8 @@ const char* edsger_status_message(int status) {
             return "the indices should be smaller than the vertex count";
         case EDSGER_ERROR_NAN_WEIGHT:
             return "an edge weight is NaN";
+        case EDSGER_ERROR_STOPPED:
+            return "the computation was stopped";
         default:
             return "unknown status";
     }
