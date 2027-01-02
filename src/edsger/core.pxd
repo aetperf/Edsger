@@ -1,0 +1,46 @@
+"""
+Declarations of the C core of Edsger, see core/include/edsger.h.
+
+The arrays are `uint32_t` here, and `cnp.uint32_t` in the Cython modules: these
+may be two different C types (unsigned int and unsigned long, on Windows and in
+WebAssembly), of the same size. The pointers are cast explicitly.
+"""
+
+from libc.stdint cimport uint32_t
+
+
+cdef extern from "edsger.h" nogil:
+
+    const int EDSGER_OK
+    const int EDSGER_ERROR_MEMORY
+    const int EDSGER_ERROR_NEGATIVE_WEIGHT
+    const int EDSGER_ERROR_ARGUMENT
+    const int EDSGER_ERROR_POINTER_BOUNDS
+    const int EDSGER_ERROR_POINTER_ORDER
+    const int EDSGER_ERROR_INDEX
+    const int EDSGER_ERROR_NAN_WEIGHT
+
+    ctypedef struct edsger_graph:
+        uint32_t vertex_count
+        uint32_t edge_count
+        const uint32_t* indptr
+        const uint32_t* indices
+        const double* weights
+
+    int edsger_check_graph(const edsger_graph* g, int nonnegative)
+
+    int edsger_dijkstra(
+        const edsger_graph* g, uint32_t origin,
+        const uint32_t* targets, size_t target_count,
+        size_t heap_capacity, double* dist, uint32_t* pred)
+
+    int edsger_dijkstra_deckey(
+        const edsger_graph* g, uint32_t origin,
+        const uint32_t* targets, size_t target_count,
+        size_t heap_capacity, double* dist, uint32_t* pred)
+
+
+# author : Francois Pacull
+# copyright : Architecture & Performance
+# email: francois.pacull@architecture-performance.fr
+# license : MIT

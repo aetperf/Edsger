@@ -22,7 +22,7 @@ dijkstra
 
 % output
 
-    Dijkstra(n_vertices=5, n_edges=6, permute=False, orientation='out', lazy=True)
+    Dijkstra(n_vertices=5, n_edges=6, permute=False, orientation='out', lazy=False)
 
 % /output
 

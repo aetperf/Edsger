@@ -12,6 +12,13 @@ Common definitions.
 cimport numpy as cnp
 import numpy as np
 
+from libc.stdint cimport UINT32_MAX, uint32_t
+
+from edsger.core cimport (
+    EDSGER_ERROR_INDEX, EDSGER_ERROR_NAN_WEIGHT, EDSGER_ERROR_NEGATIVE_WEIGHT,
+    EDSGER_ERROR_POINTER_BOUNDS, EDSGER_ERROR_POINTER_ORDER, EDSGER_OK,
+    edsger_check_graph, edsger_graph)
+
 DTYPE_PY = np.float64
 # DTYPE_INF, defined in commons.pxd, is np.finfo(np.float64).max
 DTYPE_INF_PY = DTYPE_INF
@@ -184,24 +191,48 @@ def validate_graph(
     cdef:
         Py_ssize_t vertex_count = indptr.shape[0] - 1
         Py_ssize_t edge_count = indices.shape[0]
+        const DTYPE_t[::1] weights
+        edsger_graph graph
+        int status
 
-    check_pointers(indptr, edge_count)
-    check_indices(indices, vertex_count, "indices", "vertex count")
-
+    if vertex_count < 1:
+        raise ValueError("the pointer array should have at least 2 elements")
+    if vertex_count > UINT32_MAX or edge_count > UINT32_MAX:
+        raise ValueError("the graph is too large for 32-bit indices")
+    graph.vertex_count = <uint32_t>vertex_count
+    graph.edge_count = <uint32_t>edge_count
+    graph.indptr = <const uint32_t*>&indptr[0]
+    graph.indices = <const uint32_t*>&indices[0]
+    graph.weights = NULL
     if data is not None:
-        weights = np.asarray(data)
-        if weights.shape != (edge_count,):
+        data = np.asarray(data)
+        if data.shape != (edge_count,):
             raise ValueError(
                 f"the edge weights should have one element per edge: {edge_count}"
             )
-        if edge_count > 0:
-            # the min is NaN if any weight is; it is compared as a Python
-            # object, away from the fast-math flags of this module
-            weight_min = weights.min()
-            if weight_min != weight_min:
-                raise ValueError("the edge weights should not contain NaN values")
-            if nonnegative and weight_min < 0.0:
-                raise ValueError("the edge weights should be nonnegative")
+        weights = np.ascontiguousarray(data, dtype=DTYPE_PY)
+        graph.weights = &weights[0]
+
+    with nogil:
+        status = edsger_check_graph(&graph, nonnegative)
+
+    if status == EDSGER_ERROR_POINTER_BOUNDS:
+        raise ValueError(
+            "the pointers should start at 0 and end at the edge count "
+            f"{edge_count}, got {indptr[0]} and {indptr[vertex_count]}"
+        )
+    if status == EDSGER_ERROR_POINTER_ORDER:
+        raise ValueError("the pointers should be non-decreasing")
+    if status == EDSGER_ERROR_INDEX:
+        raise ValueError(
+            f"the indices should be smaller than the vertex count {vertex_count}"
+        )
+    if status == EDSGER_ERROR_NAN_WEIGHT:
+        raise ValueError("the edge weights should not contain NaN values")
+    if status == EDSGER_ERROR_NEGATIVE_WEIGHT:
+        raise ValueError("the edge weights should be nonnegative")
+    if status != EDSGER_OK:
+        raise RuntimeError(f"unexpected status of the C core: {status}")
 
 
 # author : Francois Pacull

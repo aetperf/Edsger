@@ -43,6 +43,7 @@ coverage.xml
 src/edsger/*.c
 src/edsger/*.html
 build/*
+core/build/
 dist/*
 sdist/*
 docs/api/*

@@ -39,6 +39,17 @@ jobs:
     - name: Lint Cython code
       run: cython-lint --max-line-length=88 src/edsger/*.pyx src/edsger/*.pxd src/edsger/*.pxi
 
+  core:
+    # The C core is tested without Python, with the sanitizers
+    name: Test the C core
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v7
+    - name: Test with GCC
+      run: make -C core test CC=gcc
+    - name: Test with Clang
+      run: make -C core test CC=clang
+
   test:
     name: Test on ${{ matrix.os }}, Python ${{ matrix.python-version }}
     strategy:

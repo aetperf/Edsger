@@ -15,12 +15,20 @@ pip install -e .
 
 The dependency groups are defined in `pyproject.toml`: `test`, `lint`, `doc`, and `dev`, which includes the three others. `pip install --group` requires pip 25.1 or later.
 
-The last command compiles the Cython modules. It has to be run again after a change in a `.pyx`, `.pxi` or `.pxd` file.
+The last command compiles the Cython modules. It has to be run again after a change in a `.pyx`, `.pxi` or `.pxd` file, or in the C core.
+
+The `core` directory is a C99 library that does not depend on Python. It holds Dijkstra's algorithm, the priority queue and the checks of the graph arrays, which the Cython modules call. Its interface is described in `core/include/edsger.h`.
 
 ## Tests
 
 ```bash
 pytest tests
+```
+
+The C core has its own tests, which are run with the address and undefined behavior sanitizers:
+
+```bash
+make -C core test
 ```
 
 The results of the shortest path algorithms are compared with those of SciPy, which is in the `test` dependency group.

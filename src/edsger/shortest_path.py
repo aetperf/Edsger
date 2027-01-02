@@ -70,10 +70,14 @@ class Dijkstra(_VertexGraph):
         must then be labelled by vertex (`output='pandas'` or `'polars'`).
     verbose : bool, optional (default=False)
         Whether to print the number of parallel edges that were removed.
-    lazy : bool, optional (default=True)
+    lazy : bool, optional (default=False)
         Whether to use the variant of the algorithm without decrease-key
         operation, in which a vertex can be inserted several times in the
-        priority queue. Both variants return the same path lengths.
+        priority queue. Both variants return the same path lengths, but may
+        return different paths of the same length. `lazy=True` can be faster on
+        graphs with 2 or 3 edges per vertex, such as road networks, or with
+        nearly equal weights. It is slower, and uses more memory, on graphs with
+        more edges per vertex and varied weights.
 
     Notes
     -----
@@ -103,7 +107,7 @@ class Dijkstra(_VertexGraph):
         check_edges: bool = False,
         permute: bool = False,
         verbose: bool = False,
-        lazy: bool = True,
+        lazy: bool = False,
     ) -> None:
         self._lazy = lazy
 

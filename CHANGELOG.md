@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changes
+- `Dijkstra` uses the decrease-key operation by default: `lazy=False` instead of `lazy=True`. `run` takes about 12% less time on average over the 14 cases of the benchmark suite, and up to 37% less on graphs with many edges per vertex and real-valued weights. It is up to 9% slower on road networks, for which `lazy=True` is still available. The speed of `run_many` is about the same on average, from 17% faster to 17% slower depending on the graph. The path lengths do not change, but another path may be returned when several have the same length
+
+### Code Quality
+- Dijkstra's algorithm, the priority queue and the checks of `validate_graph` are in a C99 library without any dependency, in `core`, called by the Cython modules. Same results to the last bit. It is meant to be used from other languages as well. It has its own tests, run with the address and undefined behavior sanitizers
+
 ## Version 1.0.0 (2027-01-01)
 
 First stable version: the public API does not break before version 2.0. What is public is described in the new "Stability" page of the documentation. No algorithm changes.
