@@ -522,6 +522,40 @@ static void test_centrality(void) {
           EDSGER_ERROR_ARGUMENT);
 }
 
+static void test_kruskal(void) {
+    /* the edges by weight: 2-1, 0-1, 1-0, 3-3, 0-2, 2-3, and 4 alone */
+    const uint32_t tails[] = {2, 0, 1, 3, 0, 2};
+    const uint32_t heads[] = {1, 1, 0, 3, 2, 3};
+    const int64_t reverse[] = {5, 4, 3, 2, 1, 0};
+    int64_t selected[4];
+    uint32_t count = 7;
+
+    CHECK(edsger_kruskal(5, 6, tails, heads, NULL, selected, &count) ==
+          EDSGER_OK);
+    CHECK(count == 3);
+    CHECK(selected[0] == 0 && selected[1] == 1 && selected[2] == 5);
+    CHECK(edsger_kruskal(5, 6, tails, heads, reverse, selected, &count) ==
+          EDSGER_OK);
+    CHECK(count == 3);
+    CHECK(selected[0] == 5 && selected[1] == 4 && selected[2] == 2);
+    /* the forest is complete before the last edge */
+    CHECK(edsger_kruskal(3, 3, tails, heads, NULL, selected, &count) ==
+          EDSGER_OK);
+    CHECK(count == 2);
+    CHECK(edsger_kruskal(2, 0, NULL, NULL, NULL, selected, &count) == EDSGER_OK);
+    CHECK(count == 0);
+    CHECK(edsger_kruskal(1, 0, NULL, NULL, NULL, NULL, &count) == EDSGER_OK);
+
+    CHECK(edsger_kruskal(0, 0, NULL, NULL, NULL, NULL, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_kruskal(5, 6, NULL, heads, NULL, selected, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_kruskal(5, 6, tails, heads, NULL, NULL, &count) ==
+          EDSGER_ERROR_ARGUMENT);
+    CHECK(edsger_kruskal(5, 6, tails, heads, NULL, selected, NULL) ==
+          EDSGER_ERROR_ARGUMENT);
+}
+
 int main(void) {
     const dijkstra_fn variants[] = {edsger_dijkstra, edsger_dijkstra_deckey};
     int i;
@@ -540,6 +574,7 @@ int main(void) {
     test_components(edsger_weak_components, 0);
     test_components(edsger_strong_components, 1);
     test_centrality();
+    test_kruskal();
     test_check_graph();
     test_status_message();
     if (failures == 0) {

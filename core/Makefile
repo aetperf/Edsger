@@ -5,7 +5,7 @@
 
 SOURCES = src/graph.c src/dijkstra.c src/dijkstra_deckey.c src/bfs.c \
 	src/bellman_ford.c src/components.c \
-	src/centrality.c
+	src/centrality.c src/kruskal.c
 HEADERS = $(wildcard include/*.h src/*.h)
 WARNINGS = -std=c99 -Wall -Wextra -pedantic -Werror
 CPPFLAGS = -Iinclude -Isrc -DUSE_LARGE_PAGES

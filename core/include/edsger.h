@@ -223,6 +223,26 @@ int edsger_katz(const edsger_graph* csc, double alpha, const double* beta,
                 double tol, uint32_t max_iterations, edsger_stop_fn stop,
                 void* stop_data, double* centrality, uint32_t* iterations);
 
+/*
+ * Minimum spanning forest of a graph seen as undirected, with Kruskal's
+ * algorithm. The graph is given by its edges, which must be read by increasing
+ * weight. The weights themselves are not needed.
+ *
+ * - tails, heads: vertices of each edge, smaller than vertex_count. They are
+ *   not checked.
+ * - order: positions of the edge_count edges to read in tails and heads, by
+ *   increasing weight, or NULL if the edges are already in this order.
+ * - selected: positions in tails and heads of the edges of the forest, by
+ *   increasing weight (output, array of vertex_count - 1 elements, of which the
+ *   first *selected_count are written).
+ * - selected_count: number of edges of the forest (output). The number of
+ *   trees is vertex_count - *selected_count.
+ */
+int edsger_kruskal(uint32_t vertex_count, size_t edge_count,
+                   const uint32_t* tails, const uint32_t* heads,
+                   const int64_t* order, int64_t* selected,
+                   uint32_t* selected_count);
+
 #ifdef __cplusplus
 }
 #endif
